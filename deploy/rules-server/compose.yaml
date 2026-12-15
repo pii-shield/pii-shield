@@ -35,10 +35,10 @@ services:
       RULES_BASE_URL: https://${RULES_DOMAIN:?set RULES_DOMAIN in .env}
       RULES_SIGNUP: ${RULES_SIGNUP:-invite}
       RULES_ADMIN_TOKEN: ${RULES_ADMIN_TOKEN:-}
-      RULES_SMTP_ADDR: ${RULES_SMTP_ADDR:?set RULES_SMTP_ADDR in .env}
+      RULES_SMTP_ADDR: ${RULES_SMTP_ADDR:-}
       RULES_SMTP_USER: ${RULES_SMTP_USER:-}
       RULES_SMTP_PASSWORD: ${RULES_SMTP_PASSWORD:-}
-      RULES_MAIL_FROM: ${RULES_MAIL_FROM:?set RULES_MAIL_FROM in .env}
+      RULES_MAIL_FROM: ${RULES_MAIL_FROM:-}
     volumes:
       - data:/data
     depends_on:

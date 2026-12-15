@@ -23,7 +23,9 @@ For more than one server process, see
 - Ports 80 and 443 open to the internet. Caddy needs 80 to get the
   certificate and to redirect to HTTPS.
 - An SMTP account for the sign-in links (any provider; port 587 with
-  STARTTLS or 465).
+  STARTTLS or 465). Optional if only you use the server: leave
+  `RULES_SMTP_ADDR` and `RULES_MAIL_FROM` empty, and the links are written to
+  `docker compose logs rules`.
 - A bucket in any S3-compatible storage (Cloudflare R2, AWS S3, Backblaze
   B2, MinIO) and a key that can read and write it. Nothing else should
   write there.
@@ -41,7 +43,17 @@ docker compose logs -f rules caddy
 ```
 
 When Caddy has the certificate, `https://<your domain>/healthz` answers
-`ok`.
+`ok`. Check the stack too:
+
+```bash
+docker compose ps -a      # rules, caddy, litestream: Up; restore: Exited (0)
+docker compose logs litestream | grep -i error    # nothing
+```
+
+To try the kit on your laptop first, set `RULES_DOMAIN=localhost`. Caddy
+then makes a certificate from its own CA, so `curl -k https://localhost/healthz`
+works and a browser warns once. You still need a bucket (any S3-compatible
+service; a local one is fine for a trial).
 
 ## The first organization
 
@@ -95,6 +107,17 @@ docker compose pull rules && docker compose up -d rules
 The server applies its schema changes when it starts. Read the release
 notes of the version first. The Caddy and Litestream images are pinned by
 digest in `compose.yaml`; update them on purpose, one at a time.
+
+## Remove it
+
+```bash
+docker compose down -v      # stops the stack, deletes its volumes
+```
+
+`-v` deletes the local database and Caddy's certificates. The copy in the
+bucket stays: delete it there yourself when you no longer want it. Clusters
+that still pull from this address keep their last good rules until you
+point them elsewhere.
 
 ## Watch it
 
