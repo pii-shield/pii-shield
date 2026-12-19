@@ -118,9 +118,11 @@ You need Docker. Nothing else.
 
    Then open `http://127.0.0.1:8080/` in a browser.
 
-3. **Use it.** Follow [First steps](#first-steps) from step 2, or call the
-   API from [The API](#the-api). In single-tenant mode the org slug is
-   `default`, and no header is needed.
+3. **Use it.** Follow steps 2–6 in [First steps](#first-steps) to create,
+   preview and publish a rule set. In single-tenant mode the org slug is
+   `default`, and the local management API requires no header. To connect a
+   cluster, first run the server at an HTTPS address the operator can
+   reach, for example with the [Compose kit](#on-one-machine-with-docker-compose).
 
 **Admin token and the panel.** If you add `-e RULES_ADMIN_TOKEN=…`, every
 API call must carry `Authorization: Bearer …`. A browser cannot send that
@@ -152,9 +154,11 @@ docker build -t pii-shield-rules -f rules/Dockerfile .
 same volume. The data stays:
 
 ```bash
+NEW_VERSION='your-version'             # replace with a published image tag
+docker pull "ghcr.io/pii-shield/pii-shield-rules:$NEW_VERSION"
 docker rm -f pii-shield-rules
 docker run -d --name pii-shield-rules -p 127.0.0.1:8080:8080 \
-  -v pii-shield-rules:/data ghcr.io/pii-shield/pii-shield-rules:<new version> --single-tenant
+  -v pii-shield-rules:/data "ghcr.io/pii-shield/pii-shield-rules:$NEW_VERSION" --single-tenant
 ```
 
 **Remove** it, and its data:
@@ -177,8 +181,9 @@ Its README is the step-by-step guide. In short, you need:
 - a domain name whose `A` record points at the machine, and ports 80 and
   443 open;
 - a bucket in any S3-compatible storage and a key for it (the backup);
-- an SMTP account for the sign-in links, needed only if other people sign
-  in. Without SMTP the links are written to `docker compose logs rules`.
+- an SMTP account for the sign-in links. For a private trial, explicitly
+  set `RULES_SMTP_ADDR=` and `RULES_MAIL_FROM=` in `.env` to get the links
+  from `docker compose logs rules`. Restrict access to those logs.
 
 ```bash
 git clone https://github.com/pii-shield/pii-shield.git
@@ -186,7 +191,7 @@ cd pii-shield/deploy/rules-server
 cp .env.example .env && chmod 600 .env
 $EDITOR .env
 docker compose up -d
-curl https://<your domain>/healthz       # ok
+curl https://rules.example.com/healthz   # replace with your domain, expect "ok"
 ```
 
 The kit's README also covers the first organization, backups and a restore
@@ -200,7 +205,8 @@ load balancer:
 ```bash
 docker run -d -p 127.0.0.1:8080:8080 \
   -e RULES_DB='postgres://rules:…@db.internal:5432/rules?sslmode=require' \
-  -e RULES_BASE_URL=https://rules.example.com -e RULES_SMTP_ADDR=… \
+  -e RULES_BASE_URL=https://rules.example.com \
+  -e RULES_SMTP_ADDR=smtp.example.com:587 -e RULES_MAIL_FROM=rules@example.com \
   ghcr.io/pii-shield/pii-shield-rules:3.0.0
 ```
 
@@ -282,40 +288,17 @@ pulls, the same contract as the server's `policy.json`:
 | a token of another set, or a set that does not exist | `404` |
 | `GET /healthz` | `ok` |
 
-An example Worker with these answers is not in this repository yet. This
-section describes how such a Worker works, and you can write one in a few
-dozen lines:
-
-- `rules/<set>.json` holds the sets. A set is the same JSON as in
-  [Organizations, sets, versions, tokens](#organizations-sets-versions-tokens):
-  no `salt`, no `fail_policy`.
-- A build step checks every file with the scanner's own parser
-  (`scanner.ParsePolicyJSON`), so a file it accepts is a file every sidecar
-  accepts, and bakes the files into the Worker. It adds `revision`, the git
-  commit.
-- The Worker stores only hashes: a secret `TOKENS` holds a JSON object of
-  `sha256(token) -> set`. A token is a random string you make yourself;
-  keep the object in a password manager, because `wrangler secret put`
-  replaces it whole.
-- A GitHub Action validates and tests on every pull request and runs
-  `wrangler deploy` on a merge to `main`, with `CLOUDFLARE_API_TOKEN` and
-  `CLOUDFLARE_ACCOUNT_ID` as repository secrets of your own account.
-- The cluster side is the same as for the server: a Secret with
-  `Bearer <token>`, and `remoteConfig.url` set to
-  `https://<worker>.<your-subdomain>.workers.dev/v1/<set>/policy.json`.
-
-Keep the repository private. The rules list what is never scanned
-(`safe_regexes`), which is a hint for anyone who wants a secret to pass.
+The [Worker example](../deploy/rules-worker/) includes a sample set,
+a build command, and steps for testing and deploying from a private copy
+of this repository. The build uses the scanner's policy parser, stamps the
+Git revision, and limits each served file to the operator's 256 KiB maximum.
+Keep real rule sets private because they can reveal which data your clusters
+leave visible.
 
 Rotate a token the same way as on the server: add the new hash, update the
 cluster's Secret, wait for `status.remote.lastSyncTime` to move on, then
-remove the old hash. To see what a draft hides before you merge it, run it
-on a few lines with the CLI: `PII_CONFIG_FILE=rules/payments.json pii-shield < sample.log`.
-
-What was tried here: the Worker's tests, the parser check on its example
-rule set, and its local `wrangler dev` answering `200`, `401` and `/healthz`
-for a hashed token. What was not tried: the deploy to Cloudflare, the
-GitHub Action, and a cluster pulling from it.
+remove the old hash. To preview a draft, point `PII_CONFIG_FILE` at the
+set's JSON and pipe sample logs into the PII-Shield CLI.
 
 ## Organizations, sets, versions, tokens
 
@@ -641,7 +624,7 @@ Desktop, from the 3.0.0 image on `ghcr.io` and from the repository:
   bucket: the stack starts, HTTPS answers, an organization is created with
   the admin token, and after `docker compose down` and removing the data
   volume the next `up` brings the organization back from the bucket. The
-  kit also starts with no SMTP settings.
+  kit also starts with SMTP explicitly disabled.
 
 Not tried: a real domain and a certificate from Let's Encrypt, a real SMTP
 server, Postgres, a cluster pulling from the server (the repository's
