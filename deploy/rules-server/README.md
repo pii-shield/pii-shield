@@ -23,7 +23,11 @@ For more than one server process, see
 - Ports 80 and 443 open to the internet. Caddy needs 80 to get the
   certificate and to redirect to HTTPS.
 - An SMTP account for the sign-in links (any provider; port 587 with
-  STARTTLS or 465).
+  STARTTLS or 465). For a private trial, explicitly set `RULES_SMTP_ADDR=`
+  and `RULES_MAIL_FROM=` in `.env` to write sign-in links to the server log.
+  Compose requires both variables to be set. Anyone who can read the logs
+  can use those links to sign in, so restrict access to the Docker logs
+  and any log collector.
 - A bucket in any S3-compatible storage (Cloudflare R2, AWS S3, Backblaze
   B2, MinIO) and a key that can read and write it. Nothing else should
   write there.
@@ -41,7 +45,17 @@ docker compose logs -f rules caddy
 ```
 
 When Caddy has the certificate, `https://<your domain>/healthz` answers
-`ok`.
+`ok`. Check the stack too:
+
+```bash
+docker compose ps -a      # rules, caddy, litestream: Up; restore: Exited (0)
+docker compose logs litestream | grep -i error    # nothing
+```
+
+To try the kit on your laptop first, set `RULES_DOMAIN=localhost`. Caddy
+then makes a certificate from its own CA, so `curl -k https://localhost/healthz`
+works and a browser warns once. You still need a bucket (any S3-compatible
+service; a local one is fine for a trial).
 
 ## The first organization
 
@@ -55,10 +69,15 @@ curl -X POST -H "$H" $B/api/orgs -d '{"slug": "acme", "name": "ACME"}'
 curl -X POST -H "$H" $B/api/orgs/acme/members -d '{"email": "you@acme.com"}'
 ```
 
-The second call mails you a sign-in link. From then on, invite people from
-the panel's Members page. Empty `RULES_ADMIN_TOKEN` again when you no longer
-need it. With `RULES_SIGNUP=open`, any address that signs in gets an
-organization of its own.
+The second call sends your sign-in link over SMTP if configured. If you
+enabled sign-in through logs, get it from `docker compose logs rules`. For
+a laptop trial with `RULES_DOMAIN=localhost`, use `B=https://localhost`.
+Copy the local CA with
+`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-local.crt`
+and add `--cacert ./caddy-local.crt` to both curl calls. From then on, invite
+people from the panel's Members page. Empty `RULES_ADMIN_TOKEN` again when
+you no longer need it. With `RULES_SIGNUP=open`, any address that signs in
+gets an organization of its own.
 
 ## Backups
 
@@ -95,6 +114,17 @@ docker compose pull rules && docker compose up -d rules
 The server applies its schema changes when it starts. Read the release
 notes of the version first. The Caddy and Litestream images are pinned by
 digest in `compose.yaml`; update them on purpose, one at a time.
+
+## Remove it
+
+```bash
+docker compose down -v      # stops the stack, deletes its volumes
+```
+
+`-v` deletes the local database and Caddy's certificates. The copy in the
+bucket stays: delete it there yourself when you no longer want it. Clusters
+that still pull from this address keep their last good rules until you
+point them elsewhere.
 
 ## Watch it
 

@@ -7,7 +7,8 @@ draft does to pasted log lines, publishes a version, and every cluster whose
 restart. Nothing about a cluster is sent to the server: the operator only
 asks for a file, unless the cluster turns on the stats channel, which sends
 counters only ([Stats from clusters](#stats-from-clusters)). You run the
-server yourself, inside your own perimeter.
+server yourself, inside your own perimeter; see
+[Install it yourself](#install-it-yourself).
 
 This is the first version (milestone 3.0, issue #95). What it does not do
 yet is listed at the end. Publications can be signed with a key that only
@@ -68,43 +69,160 @@ published version within their pull interval (five minutes by default). If
 a token leaks or a cluster is retired, issue a new token, update the Secret
 and press **Revoke** next to the old one; it stops working at once.
 
-## Run it
+## Install it yourself
+
+The rule server is a program you run yourself. Nobody hosts it for you, and
+nothing here needs an account with PII-Shield. You need one machine you
+control, or a Cloudflare account of your own for the
+[Worker variant](#without-a-server-a-worker-on-your-own-cloudflare-account).
+
+Pick the path that fits:
+
+| You want | Path | Needs |
+| --- | --- | --- |
+| to look at the panel and try a rule set, on your laptop | [Try it](#try-it-on-your-laptop) | Docker, or Go |
+| a server your clusters can reach, with HTTPS and a backup | [One machine](#on-one-machine-with-docker-compose) | a machine with Docker, a domain, a bucket |
+| several server processes | [Several instances](#several-instances) | Postgres 14 or later |
+| no server at all | [A Worker](#without-a-server-a-worker-on-your-own-cloudflare-account) | a Cloudflare account, a private git repository |
 
 The image is `ghcr.io/pii-shield/pii-shield-rules` (the same tags as the
 other images, from the 3.0 release on; `latest` follows the newest release).
 It is a distroless image with one static binary, running as user 65532, and
-it keeps one SQLite file in `/data`, or uses Postgres (see
-[Several instances](#several-instances)).
+it keeps one SQLite file in `/data`, or uses Postgres.
+
+### Try it on your laptop
+
+You need Docker. Nothing else.
+
+1. **Start the server.**
+
+   ```bash
+   docker run -d --name pii-shield-rules \
+     -p 127.0.0.1:8080:8080 \
+     -v pii-shield-rules:/data \
+     ghcr.io/pii-shield/pii-shield-rules:3.0.0 --single-tenant
+   ```
+
+   This is one organization named `default` and no sign-in. Without
+   `RULES_ADMIN_TOKEN` the panel and the API are open to anyone who reaches
+   the address, which is fine on `127.0.0.1` and wrong anywhere else. The
+   server says so in its log. A named volume as above works as it is; a
+   bind mount must be writable by uid 65532.
+
+2. **Check it.**
+
+   ```bash
+   curl http://127.0.0.1:8080/healthz      # ok
+   curl http://127.0.0.1:8080/api/me       # "mode": "single-tenant"
+   ```
+
+   Then open `http://127.0.0.1:8080/` in a browser.
+
+3. **Use it.** Follow steps 2–6 in [First steps](#first-steps) to create,
+   preview and publish a rule set. In single-tenant mode the org slug is
+   `default`, and the local management API requires no header. To connect a
+   cluster, first run the server at an HTTPS address the operator can
+   reach, for example with the [Compose kit](#on-one-machine-with-docker-compose).
+
+**Admin token and the panel.** If you add `-e RULES_ADMIN_TOKEN=…`, every
+API call must carry `Authorization: Bearer …`. A browser cannot send that
+header, so the panel then shows a sign-in page that a single-tenant server
+cannot complete. Use the panel without a token (on `127.0.0.1` or behind a
+port-forward), or use the token with `curl` only. To get a token:
 
 ```bash
-docker run -d --name pii-shield-rules \
-  -p 127.0.0.1:8080:8080 \
-  -v pii-shield-rules:/data \
-  -e RULES_ADMIN_TOKEN="$(openssl rand -hex 24)" \
-  ghcr.io/pii-shield/pii-shield-rules:3.0.0 --single-tenant
+openssl rand -hex 24
 ```
 
-That is the smallest useful server: one organization named `default`, no
-sign-in, the management API open to the admin token, the panel on
-`http://127.0.0.1:8080/`. With `--single-tenant` and no `RULES_ADMIN_TOKEN`
-the panel and the API are open to anyone who reaches the address, which is
-fine behind a port-forward and wrong anywhere else; the server says so in
-its log. A named volume as above works as it is; a bind mount must be
-writable by uid 65532.
+Without Docker, build the binary with Go (the module asks for Go 1.26.9 or later; an
+older `go` command fetches the toolchain by itself):
 
-To build the image from the repository instead, build from the root, not
-from `rules/`, because the rules module takes `pkg/scanner` from the root
-module:
+```bash
+cd rules && go build -o rules-server ./cmd/rules-server
+./rules-server --single-tenant --listen 127.0.0.1:8080
+```
+
+This writes `rules.db` in the current folder. To build the image from the
+repository instead, build from the root, not from `rules/`, because the
+rules module takes `pkg/scanner` from the root module:
 
 ```bash
 docker build -t pii-shield-rules -f rules/Dockerfile .
 ```
 
-Or build the binary with Go and run it with the same flags:
+**Update** a container that uses a named volume by starting a new one on the
+same volume. The data stays:
 
 ```bash
-cd rules && go build -o rules-server ./cmd/rules-server && ./rules-server --single-tenant
+NEW_VERSION='your-version'             # replace with a published image tag
+docker pull "ghcr.io/pii-shield/pii-shield-rules:$NEW_VERSION"
+docker rm -f pii-shield-rules
+docker run -d --name pii-shield-rules -p 127.0.0.1:8080:8080 \
+  -v pii-shield-rules:/data "ghcr.io/pii-shield/pii-shield-rules:$NEW_VERSION" --single-tenant
 ```
+
+**Remove** it, and its data:
+
+```bash
+docker rm -f pii-shield-rules
+docker volume rm pii-shield-rules
+```
+
+### On one machine with Docker Compose
+
+For a server that clusters and colleagues reach, use the deploy kit in
+[`deploy/rules-server`](../deploy/rules-server/): the server, Caddy for
+HTTPS with a certificate it gets and renews itself, and Litestream copying
+the database to an S3-compatible bucket, with a restore on an empty disk.
+Its README is the step-by-step guide. In short, you need:
+
+- a machine with Docker and Docker Compose (1 vCPU, 1 GB of memory and
+  10 GB of disk are plenty);
+- a domain name whose `A` record points at the machine, and ports 80 and
+  443 open;
+- a bucket in any S3-compatible storage and a key for it (the backup);
+- an SMTP account for the sign-in links. For a private trial, explicitly
+  set `RULES_SMTP_ADDR=` and `RULES_MAIL_FROM=` in `.env` to get the links
+  from `docker compose logs rules`. Restrict access to those logs.
+
+```bash
+git clone https://github.com/pii-shield/pii-shield.git
+cd pii-shield/deploy/rules-server
+cp .env.example .env && chmod 600 .env
+$EDITOR .env
+docker compose up -d
+curl https://rules.example.com/healthz   # replace with your domain, expect "ok"
+```
+
+The kit's README also covers the first organization, backups and a restore
+test, upgrades, removal and what to watch.
+
+### Several instances
+
+Point every instance at the same Postgres database and put them behind one
+load balancer:
+
+```bash
+docker run -d -p 127.0.0.1:8080:8080 \
+  -e RULES_DB='postgres://rules:…@db.internal:5432/rules?sslmode=require' \
+  -e RULES_BASE_URL=https://rules.example.com \
+  -e RULES_SMTP_ADDR=smtp.example.com:587 -e RULES_MAIL_FROM=rules@example.com \
+  ghcr.io/pii-shield/pii-shield-rules:3.0.0
+```
+
+The first instance creates the tables; one that starts at the same time
+waits for it. Everything the instances share is in the database: rule
+sets, versions, publications, tokens, signing keys, the activity log,
+reports, sign-in links and sessions, so a link mailed by one instance
+signs in through another, and a session works on any. Versions and
+publications of one set are numbered one after the other even when two
+instances write at once. The database user needs the right to create tables
+the first time. Postgres 14 or later.
+
+What stays per instance: the rate limits on sign-in and on pulls. With
+`N` instances behind a balancer a client gets up to `N` times the limit.
+Back up the database with your usual Postgres tools. This path is not
+covered by the checks in "What was tried" below.
 
 ### Flags and environment
 
@@ -150,30 +268,37 @@ copying the file while the server runs can miss the write-ahead log. A
 SQLite file serves one process; a second instance on the same file is not
 supported. For more than one, use Postgres.
 
-### Several instances
+## Without a server: a Worker on your own Cloudflare account
 
-Point every instance at the same Postgres database and put them behind one
-load balancer:
+If you do not want to run a server, a cluster can pull its rules from a
+small Cloudflare Worker that you deploy to your own account. The rules live
+in a private git repository, one JSON file per set. A pull request is the
+review, the git history is the list of versions, and `git revert` is the
+rollback. You give up the panel, the preview on pasted log lines and
+self-service tokens: rules are edited in git, and you issue the tokens.
 
-```bash
-docker run -d -p 127.0.0.1:8080:8080 \
-  -e RULES_DB='postgres://rules:…@db.internal:5432/rules?sslmode=require' \
-  -e RULES_BASE_URL=https://rules.example.com -e RULES_SMTP_ADDR=… \
-  ghcr.io/pii-shield/pii-shield-rules:3.0.0
-```
+The Worker only has to answer what a `PiiPolicy` with `spec.remoteConfig`
+pulls, the same contract as the server's `policy.json`:
 
-The first instance creates the tables; one that starts at the same time
-waits for it. Everything the instances share is in the database: rule
-sets, versions, publications, tokens, signing keys, the activity log,
-reports, sign-in links and sessions, so a link mailed by one instance
-signs in through another, and a session works on any. Versions and
-publications of one set are numbered one after the other even when two
-instances write at once. The database user needs the right to create tables
-the first time. Postgres 14 or later.
+| Request | Answer |
+| --- | --- |
+| `GET /v1/<set>/policy.json` with the `Authorization: Bearer <token>` of that set | `200`, the file, an `ETag`, `Cache-Control: no-cache` |
+| the same with `If-None-Match: <etag>` | `304` |
+| no token, or an unknown one | `401` |
+| a token of another set, or a set that does not exist | `404` |
+| `GET /healthz` | `ok` |
 
-What stays per instance: the rate limits on sign-in and on pulls. With
-`N` instances behind a balancer a client gets up to `N` times the limit.
-Back up the database with your usual Postgres tools.
+The [Worker example](../deploy/rules-worker/) includes a sample set,
+a build command, and steps for testing and deploying from a private copy
+of this repository. The build uses the scanner's policy parser, stamps the
+Git revision, and limits each served file to the operator's 256 KiB maximum.
+Keep real rule sets private because they can reveal which data your clusters
+leave visible.
+
+Rotate a token the same way as on the server: add the new hash, update the
+cluster's Secret, wait for `status.remote.lastSyncTime` to move on, then
+remove the old hash. To preview a draft, point `PII_CONFIG_FILE` at the
+set's JSON and pipe sample logs into the PII-Shield CLI.
 
 ## Organizations, sets, versions, tokens
 
@@ -479,6 +604,32 @@ server is unreachable the last good copy stays in use and the policy's
 The panel's Connect tab shows this snippet with the set's own path filled
 in. The server learns nothing about the cluster from a pull beyond the
 token used and the time; that is what its log records.
+
+## What was tried
+
+The install steps above were run on 2026-12-15 on a Mac with Docker
+Desktop, from the 3.0.0 image on `ghcr.io` and from the repository:
+
+- The `docker run` of "Try it", with `RULES_ADMIN_TOKEN` set: the server
+  starts, `/healthz` answers, a set is created through the API with the
+  token, a version is published, a token pulls `policy.json`, a pull
+  without a token is `401`, and preview hides a value. Removing the
+  container and starting it again on the same volume keeps the data. The
+  panel page loads, but every API call without the header is `401`.
+- The same command without `RULES_ADMIN_TOKEN`: `/api/me` answers
+  `single-tenant` with no header, and the log warns that the server is
+  open.
+- `go build` of the binary and the same calls against it.
+- The deploy kit with `RULES_DOMAIN=localhost` and a local S3-compatible
+  bucket: the stack starts, HTTPS answers, an organization is created with
+  the admin token, and after `docker compose down` and removing the data
+  volume the next `up` brings the organization back from the bucket. The
+  kit also starts with SMTP explicitly disabled.
+
+Not tried: a real domain and a certificate from Let's Encrypt, a real SMTP
+server, Postgres, a cluster pulling from the server (the repository's
+`tests/deployments/operator-rules-server` does that on kind; it was not run
+for this page), signing keys.
 
 ## What it does not do yet
 
