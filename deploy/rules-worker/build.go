@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -83,25 +84,28 @@ func loadPolicies(dir, revision string) (map[string]policy, error) {
 	return policies, nil
 }
 
-func run() error {
-	if len(os.Args) != 3 || os.Args[2] == "" {
+func generate(args []string, output io.Writer) error {
+	if len(args) != 2 || args[1] == "" {
 		return fmt.Errorf("usage: rules-worker POLICY_DIRECTORY GIT_REVISION")
 	}
-	policies, err := loadPolicies(os.Args[1], os.Args[2])
+	policies, err := loadPolicies(args[0], args[1])
 	if err != nil {
 		return err
 	}
-	module, err := json.Marshal(policies)
-	if err != nil {
+	if _, err := io.WriteString(output, "export default "); err != nil {
 		return err
 	}
-	_, err = fmt.Printf("export default %s;\n", module)
-	return err
+	return json.NewEncoder(output).Encode(policies)
+}
+
+func run(args []string, output, diagnostics io.Writer) int {
+	if err := generate(args, output); err != nil {
+		_, _ = fmt.Fprintln(diagnostics, err)
+		return 1
+	}
+	return 0
 }
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
