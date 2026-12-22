@@ -55,7 +55,9 @@ jobs:
 
       - name: Update normalized daily metrics
         working-directory: stats-repo
-        run: python3 scripts/build_daily_metrics.py
+        run: |
+          python3 scripts/build_daily_metrics.py
+          python3 scripts/build_referrers_daily.py
 
       - name: Commit and push to private repo
         working-directory: stats-repo
