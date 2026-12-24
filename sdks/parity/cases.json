@@ -181,5 +181,29 @@
     },
     "input": "{\"data\": \"{\\\"password\\\": \\\"hunter2xyz\\\", \\\"user\\\": \\\"bob\\\"}\"}",
     "expected": "{\"data\": \"{\\\"password\\\": \\\"[HIDDEN:6f911f]\\\", \\\"user\\\": \\\"bob\\\"}\"}"
+  },
+  {
+    "name": "program_names_and_ids_kept",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "kernel: blk_-4980916519894289629 QuorumCnxManager$Listener@493 trace_id=4bf92f3577b34da6a3ce929d0e0e4736",
+    "expected": "kernel: blk_-4980916519894289629 QuorumCnxManager$Listener@493 trace_id=4bf92f3577b34da6a3ce929d0e0e4736"
+  },
+  {
+    "name": "trace_like_hex_without_key_hidden",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "value 4bf92f3577b34da6a3ce929d0e0e4736 user_4111111111111111",
+    "expected": "value [HIDDEN:90acdd] user_[HIDDEN:2e3433]"
+  },
+  {
+    "name": "ordinary_word_key_kept_glued_key_hidden",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "author: Lena authkey: hunter2",
+    "expected": "author: Lena authkey: [HIDDEN:96a2b3]"
   }
 ]

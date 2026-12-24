@@ -94,11 +94,27 @@ func (st *configState) codeNameComplexity(token string) (float64, bool) {
 	// Capitalised words or a dotted package name are the sign of a program.
 	written := c.capitalised || strings.Count(name, ".") >= 2
 	if !c.long || c.acronyms > c.words ||
-		!(host || addressed || written && c.words+c.acronyms >= codeNameMinWords) ||
+		!host && !addressed && (!written || c.words+c.acronyms < codeNameMinWords) ||
 		c.sum/float64(c.pairs) <= sentenceWordMinBigramAvg || st.namesSecret(token) {
 		return 0, false
 	}
-	return c.best, true
+	// Scoring the words is the costly part, so it waits until name has passed.
+	best := 0.0
+	for i := 0; i < len(name); i++ {
+		j := i
+		for j < len(name) && isASCIILetter(name[j]) {
+			j++
+		}
+		for run := name[i:j]; run != ""; {
+			n, acronym := nextCodeWord(run)
+			if !acronym {
+				best = max(best, st.calculateRawComplexity(run[:n]))
+			}
+			run = run[n:]
+		}
+		i = j
+	}
+	return best, true
 }
 
 // codeNameParts sums up the words of a code name.
@@ -108,7 +124,6 @@ type codeNameParts struct {
 	capitalised              bool // a word such as Server
 	sum                      float64
 	pairs                    int
-	best                     float64 // score of the most complex word
 }
 
 // addLetters splits a run of letters into camelCase words and capital-letter
@@ -117,44 +132,45 @@ type codeNameParts struct {
 // starts the run (onReceive, the mm in com.tencent.mm).
 func (c *codeNameParts) addLetters(st *configState, run string) bool {
 	for i := 0; i < len(run); {
-		j := i
-		for j < len(run) && isUpperASCII(run[j]) {
-			j++
+		n, acronym := nextCodeWord(run[i:])
+		word := run[i : i+n]
+		if acronym {
+			c.acronyms++
+			i += n
+			continue
 		}
-		if j-i > 1 {
-			if j < len(run) {
-				j-- // the last capital starts the next word
-			}
-			if j-i < 2 {
-				return false
-			}
-			if j-i < 5 {
-				c.acronyms++
-				i = j
-				continue
-			}
-		} else {
-			for j < len(run) && isLowerASCII(run[j]) {
-				j++
-			}
-		}
-		word := run[i:j]
-		if len(word) < 2 || len(word) == 2 && (i > 0 || isUpperASCII(word[0])) {
+		if n < 2 || n == 2 && (i > 0 || isUpperASCII(word[0])) {
 			return false
 		}
 		c.words++
-		c.long = c.long || len(word) >= 4
+		c.long = c.long || n >= 4
 		c.capitalised = c.capitalised || isUpperASCII(word[0]) && isLowerASCII(word[1])
-		for k := 1; k < len(word); k++ {
+		for k := 1; k < n; k++ {
 			c.sum += st.letterBigram(word[k-1], word[k])
 			c.pairs++
 		}
-		if s := st.calculateRawComplexity(word); s > c.best {
-			c.best = s
-		}
-		i = j
+		i += n
 	}
 	return true
+}
+
+// nextCodeWord returns the length of the word that run, which is letters
+// only, starts with, and whether it is an abbreviation of two to four
+// capitals.
+func nextCodeWord(run string) (n int, acronym bool) {
+	for n < len(run) && isUpperASCII(run[n]) {
+		n++
+	}
+	if n > 1 {
+		if n < len(run) {
+			n-- // the last capital starts the next word
+		}
+		return n, n > 1 && n < 5
+	}
+	for n < len(run) && isLowerASCII(run[n]) {
+		n++
+	}
+	return n, false
 }
 
 // hasCodeNameSeparators reports whether the separators in name are laid out

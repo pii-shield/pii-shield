@@ -32,6 +32,9 @@ var ordinaryWords = map[string]bool{
 	"resigned": true, "unsigned": true,
 }
 
+// minOrdinaryWord is the length of the shortest of them.
+const minOrdinaryWord = 6
+
 // userauthMessages follow "userauth" in the names of the SSH protocol
 // messages (RFC 4252) and of the sshd functions that handle them
 // (input_userauth_request), which carry no credential in a log.
@@ -55,22 +58,32 @@ func (st *configState) secretWordIsOrdinary(name string) bool {
 		}
 		low[i] = lowerASCIIByte(name[i])
 	}
-	copy(masked, low)
+	found := false
 	for i := 0; i < len(name); {
 		end := nameWordEnd(name, i)
 		if end == i {
 			i++
 			continue
 		}
-		word := low[i:end]
-		ordinary := ordinaryWords[string(word)]
-		if !ordinary && string(word) == "userauth" && end < len(name) {
-			ordinary = userauthMessages[string(low[end+1:nameWordEnd(name, end+1)])]
-		}
-		if ordinary {
-			clear(masked[i:end])
+		if end-i >= minOrdinaryWord {
+			word := low[i:end]
+			ordinary := ordinaryWords[string(word)]
+			if !ordinary && string(word) == "userauth" && end < len(name) {
+				ordinary = userauthMessages[string(low[end+1:nameWordEnd(name, end+1)])]
+			}
+			if ordinary {
+				if !found {
+					copy(masked, low)
+					found = true
+				}
+				clear(masked[i:end])
+			}
 		}
 		i = end
+	}
+	// The usual case, api_key or imagePullSecrets: no ordinary word at all.
+	if !found {
+		return false
 	}
 	for _, entry := range st.config.SensitiveKeys {
 		in := low

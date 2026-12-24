@@ -107,9 +107,13 @@ func isTraceIDValue(val string) bool {
 // same hex without the key stays hidden, since a secret looks the same. A
 // sensitive key (auth_request_id) and a custom rule for the value win.
 func (st *configState) isTraceIDUnderKey(tok, afterKey string) bool {
-	// The key test splits the key into words, so the cheap test on the value
-	// goes first: this runs on every token.
-	if len(tok) < 16 {
+	// This runs on every token, so the cheap test goes first: the value ends
+	// the token, and all three formats end in 12 hex characters.
+	end := len(tok)
+	for end > 0 && strings.IndexByte(`,;"'`, tok[end-1]) >= 0 {
+		end--
+	}
+	if end < 16 || !isHexString(tok[end-12:end]) {
 		return false
 	}
 	key, val := afterKey, trimQuotes(strings.TrimRight(tok, ",;"))
