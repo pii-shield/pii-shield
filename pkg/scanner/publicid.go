@@ -96,7 +96,7 @@ func isTraceIDValue(val string) bool {
 	case 16, 32:
 		return isHexString(val) && (strings.ToLower(val) == val || strings.ToUpper(val) == val)
 	case 36:
-		return uuidRegex.MatchString(val)
+		return isUUID(val)
 	}
 	return false
 }

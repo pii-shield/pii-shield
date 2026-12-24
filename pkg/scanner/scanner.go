@@ -13,6 +13,7 @@ import (
 	"hash"
 	"log"
 	"math"
+	"math/bits"
 	"os"
 	"regexp"
 	"strconv"
@@ -81,13 +82,13 @@ func cfgState() *configState { return activeConfig.Load() }
 
 var (
 	// UUID regex to skip false positive entropy unless forced
-	uuidRegex = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
 	logTable [256]float64
 
 	// sepTable marks scanSegment's ASCII separator set " \t,;[]{}()<>"; the
 	// CJK and full-width brackets are checked in isSepRune.
 	sepTable [utf8.RuneSelf]bool
+	// innerByte marks the ASCII bytes that scanSegmentFrom steps over.
+	innerByte [utf8.RuneSelf]bool
 
 	bufferPool = sync.Pool{
 		New: func() interface{} {
@@ -149,6 +150,13 @@ func init() {
 
 	for _, c := range []byte(" \t,;[]{}()<>") {
 		sepTable[c] = true
+	}
+	for c := range innerByte {
+		innerByte[c] = !sepTable[c]
+	}
+	// The bytes that scanSegmentFrom looks at outside quotes besides these.
+	for _, c := range []byte("'\"\\&\n") {
+		innerByte[c] = false
 	}
 }
 
@@ -752,14 +760,15 @@ func (st *configState) calculateComplexity(token string) float64 {
 	// or a digit is an unknown bigram, which pulls an English compound out of
 	// the English band. A secret is a random run, and a random run fails the
 	// part shape or scores high on its own, so it is still caught.
-	if !st.isWordCompound(token) {
+	set := byteSetOf(token)
+	if !set.has(compoundBytes) || !st.isWordCompound(token) {
 		// A letters-only camelCase name with no separator at all
 		// (SecurityCtrlr, an OCPP 2.0.1 component) is scored word by word too:
 		// scored as one run, an abbreviated word (Ctrlr) breaks the English
 		// pairs and lifts the name over the threshold. A token with / or -
 		// stays one run (see partComplexity).
-		if st.isCamelDigitCompound(token) ||
-			(!strings.ContainsAny(token, "-._/") && st.isCamelWordCompound(token)) {
+		if set.has(digitBytes) && st.isCamelDigitCompound(token) ||
+			!set.has(compoundBytes) && st.isCamelWordCompound(token) {
 			return st.camelPartsComplexity(token)
 		}
 		return st.calculateRawComplexity(token)
@@ -1180,7 +1189,10 @@ func calculateShannon(token string) float64 {
 	// If non-ASCII found, falls back to map. Only bytes below utf8.RuneSelf
 	// are ever counted here, so the array stops there: zeroing and ranging
 	// 256 entries cost a short token more than the counting itself.
+	// present marks the counted bytes, so the sum visits only those, in the
+	// same order as a walk over the whole array would.
 	var counts [utf8.RuneSelf]int
+	var present [2]uint64
 	isASCII := true
 	totalChars := 0
 
@@ -1192,6 +1204,7 @@ func calculateShannon(token string) float64 {
 			break
 		}
 		counts[b]++
+		present[b>>6] |= 1 << (b & 63)
 		totalChars++
 	}
 
@@ -1206,18 +1219,18 @@ func calculateShannon(token string) float64 {
 		} else {
 			logLen = math.Log2(float64(totalChars))
 		}
-		for _, count := range counts {
-			if count == 0 {
-				continue
+		for half, set := range present {
+			for ; set != 0; set &= set - 1 {
+				count := counts[half<<6|bits.TrailingZeros64(set)]
+				var logCount float64
+				if count < 256 {
+					logCount = logTable[count]
+				} else {
+					logCount = math.Log2(float64(count))
+				}
+				p := float64(count) / float64(totalChars)
+				entropy -= p * (logCount - logLen)
 			}
-			var logCount float64
-			if count < 256 {
-				logCount = logTable[count]
-			} else {
-				logCount = math.Log2(float64(count))
-			}
-			p := float64(count) / float64(totalChars)
-			entropy -= p * (logCount - logLen)
 		}
 		return entropy
 	}
@@ -1732,6 +1745,11 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 	// Manual Byte Loop for precise control and skipping
 	i := 0
 	for i < n {
+		// Most bytes neither end a token nor start anything.
+		if c := segment[i]; c < utf8.RuneSelf && (!inQuote && innerByte[c] || inQuote && c != '\\' && rune(c) != quoteChar) {
+			i++
+			continue
+		}
 		r, width := utf8.DecodeRuneInString(segment[i:])
 		if r == utf8.RuneError {
 			if width == 1 {
@@ -1981,6 +1999,16 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// token instead of descending further (see maxTokenRecursionDepth).
 	if depth > maxTokenRecursionDepth {
 		st.processSingleToken(trimQuotes(rawToken), rawToken, forcedSensitive, contextSensitive, true, sb)
+		return false
+	}
+
+	// Most tokens hold nothing that the steps below take apart.
+	if set := byteSetOf(rawToken); !set.has(structureBytes) && !set.nonASCII {
+		if !isValuePos && (st.isSensitiveKey(rawToken) || overrideSensitivity) {
+			sb.WriteString(rawToken)
+			return true
+		}
+		st.processSingleToken(rawToken, rawToken, forcedSensitive, contextSensitive, autoQuote, sb)
 		return false
 	}
 
@@ -2824,7 +2852,7 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// 3.5 Hybrid Validation (Confidence & Pattern Skipping)
 	if !forcedSensitive {
 		// Skip UUIDs if they lack specific keyword context
-		if len(content) == 36 && uuidRegex.MatchString(content) {
+		if isUUID(content) {
 			if !contextSensitive {
 				sb.WriteString(original)
 				return
@@ -3992,7 +4020,7 @@ func (st *configState) isSecretPathSegment(seg string) bool {
 	if !letters || !digits {
 		return false
 	}
-	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || (len(seg) == 36 && uuidRegex.MatchString(seg)) || isPublicID(seg) {
+	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || isUUID(seg) || isPublicID(seg) {
 		return false
 	}
 	// A content digest in a path (/blobs/sha256/<64 hex>, a SHA-512 of 128)
@@ -4046,6 +4074,10 @@ func (st *configState) isSafeRegexWhitelisted(content string) bool {
 
 func isSafe(token string) bool {
 	// Note: URL check moved up to processTokenLogic to handle masking.
+
+	if set := byteSetOf(token); !set.has(safeShapeBytes) {
+		return isTimestamp(token) || isGitHash(token) || isMongoObjectID(token) || isSSHKey(token)
+	}
 
 	// URL / Protocol (Fallback only)
 	if strings.Contains(token, "://") {
