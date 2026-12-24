@@ -69,6 +69,8 @@ type configState struct {
 	// bigrams is EnglishBigramFreqs as a table with this config's default
 	// score filled in; see bigrams.go.
 	bigrams *bigramTable
+	// plainTokens turns the fast path of passPlainToken on.
+	plainTokens bool
 }
 
 // activeConfig holds the currently published *configState.
@@ -625,6 +627,7 @@ func buildConfigState(cfg Config) *configState {
 		hmacPool:       pool,
 		keyMatcher:     newKeyMatcher(cfg.SensitiveKeys),
 		bigrams:        newBigramTable(cfg.BigramDefaultScore),
+		plainTokens:    plainTokensAllowed(&cfg, re != nil),
 	}
 }
 
@@ -4974,6 +4977,10 @@ func splitCompactPair(tok string) (key, val string, ok bool) {
 }
 
 func (st *configState) processAndAppend(token string, sb *strings.Builder, state *segmentState, depth int) {
+	if st.passPlainToken(token, sb, state, depth) {
+		return
+	}
+
 	// 0. Pre-analysis for Generic Key State (before token is consumed/redacted)
 	trimmed := strings.TrimSpace(token)
 	cleanToken := trimmed
