@@ -40,6 +40,31 @@ func isPublicID(token string) bool {
 	return false
 }
 
+// dropPublicIDs removes from cards the numbers that are part of such an id:
+// about one HDFS block number in fifty passes the card checks
+// (blk_-4980916519894289629). A number under any other name (card_4111…,
+// user_4111…) stays a card.
+func dropPublicIDs(line string, cards []Range) []Range {
+	kept := cards[:0]
+	for _, c := range cards {
+		start, end := c.Start, c.End
+		for start > 0 && isIDByte(line[start-1]) {
+			start--
+		}
+		for end < len(line) && isIDByte(line[end]) {
+			end++
+		}
+		if !isPublicID(line[start:end]) {
+			kept = append(kept, c)
+		}
+	}
+	return kept
+}
+
+func isIDByte(c byte) bool {
+	return isASCIILetter(c) || isASCIIDigit(c) || c == '_' || c == '-'
+}
+
 // isTraceIDKey reports whether key names the id of a trace, a span or a
 // request, in any spelling: trace_id, traceId, TraceID, dd.trace_id,
 // X-B3-TraceId, parent_span_id, X-Request-Id, req_id.

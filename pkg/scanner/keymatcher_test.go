@@ -122,7 +122,7 @@ func TestIsSensitiveKeyTail(t *testing.T) {
 		{"public_key", false},
 		{"PubKey", false},
 		{"x-api-key", true},
-		{"author", true}, // contains auth, as before O1
+		{"author", false}, // auth inside an ordinary word (secretWordIsOrdinary)
 		{"aGVsbG9fc2VjcmV0X2tleV9mb3JfdGVzdA", false},
 		{"my_secret_token_value_long_name", true},
 		{"db_pw", true},

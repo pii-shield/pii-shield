@@ -1080,6 +1080,9 @@ func (st *configState) namesSecret(token string) bool {
 	}
 	for _, sk := range st.config.SensitiveKeys {
 		if bytes.Contains(low, []byte(sk)) {
+			if st.secretWordIsOrdinary(token) {
+				break
+			}
 			return true
 		}
 	}
@@ -1589,7 +1592,7 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 	// JSON lines are handled by the tokenizer itself (quotes, braces, colon
 	// pairs) — deliberately no encoding/json parse here; see compact_json_test.go.
 
-	luhnRanges := FindLuhnSequences(logLine)
+	luhnRanges := dropPublicIDs(logLine, FindLuhnSequences(logLine))
 
 	// Hybrid Validation: Reduce false positive Luhn matches if confidence threshold is strictly elevated
 	if st.config.ConfidenceThreshold > 1.2 {
@@ -3388,7 +3391,8 @@ func (st *configState) isSensitiveKey(key string) bool {
 	// the matcher makes only for a key with a non-ASCII byte and the rest of
 	// this function only when a match needs it.
 	found, k := st.keyMatcher.find(key)
-	if found {
+	// author, keycode and AssignedMaps only contain a sensitive word.
+	if found && !st.secretWordIsOrdinary(key) {
 		if k == "" {
 			k = strings.ToLower(key)
 		}
