@@ -2870,6 +2870,13 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// High confidence threshold (e.g. 1.2) means the score must exceed baseline * 1.2
 	threshold *= cfg.ConfidenceThreshold
 
+	// An id in the exact format of a known program (blk_…, attempt_…,
+	// req-<uuid>) is no secret, on an ERROR line either.
+	if !forcedSensitive && score > threshold && isPublicID(content) {
+		sb.WriteString(original)
+		return
+	}
+
 	// A name printed by a program (QuorumCnxManager$Listener@493) is scored word
 	// by word. Asked only here, so a token under the threshold costs nothing.
 	if !forcedSensitive && !contextSensitive && score > threshold {
@@ -3794,7 +3801,8 @@ func (st *configState) maskURLParameters(url string, sb *strings.Builder, depth 
 					st.redactWithHMAC(val, st.entityLabel("key"), "key", sb)
 				} else {
 					score := st.calculateComplexity(val)
-					if score > entropyThreshold {
+					if score > entropyThreshold && !st.isTraceIDUnderKey(val, key) &&
+						(!isPublicID(val) || st.matchesCustomRule(val)) {
 						sb.WriteString(key)
 						sb.WriteRune('=')
 						st.redactWithHMAC(val, st.entityLabel("url"), "entropy", sb)
@@ -3977,7 +3985,7 @@ func (st *configState) isSecretPathSegment(seg string) bool {
 	if !letters || !digits {
 		return false
 	}
-	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || (len(seg) == 36 && uuidRegex.MatchString(seg)) {
+	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || (len(seg) == 36 && uuidRegex.MatchString(seg)) || isPublicID(seg) {
 		return false
 	}
 	// A content digest in a path (/blobs/sha256/<64 hex>, a SHA-512 of 128)
@@ -4788,6 +4796,9 @@ type segmentState struct {
 	prevClean            string // the previous token without quotes and a trailing separator
 
 	pendingHashKey bool // True if the previous token was a commit/sha key ("commit": or git_sha=)
+	// The key of the previous token when that token ended with a separator
+	// ("trace_id":, traceId=) or was a lone one after the key (trace_id =).
+	pendingPairKey string
 	// True if the previous token was a session or cookie key with its
 	// separator ("sid:", "Set-Cookie:", "session_id":): the next token is
 	// hidden when it has the shape of a session token (isSessionTokenValue).
@@ -4988,6 +4999,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			state.pendingAfterCopula = false
 			state.prevStrongSecretWord = false
 			state.pendingHashKey = false
+			state.pendingPairKey = ""
 			state.bracketAfterContext = false
 			state.afterMarker = false
 			state.isInValuePos = false
@@ -5196,7 +5208,8 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	var isKey bool
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
-	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) {
+	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
+		!forced && st.isTraceIDUnderKey(trimmed, state.pendingPairKey) {
 		sb.WriteString(token)
 	} else {
 		// A context word ("Error", "WARNING") lowers the threshold for the
@@ -5291,8 +5304,13 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 
 	if k, isPair := pairKey(trimmed); isPair && (strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "=")) {
 		state.pendingHashKey = isHashKeyName(k) && !st.isSensitiveKey(k)
+		state.pendingPairKey = k
 		state.pendingSessionKey = isSessionKey(k)
 	} else {
+		state.pendingPairKey = ""
+		if trimmed == "=" || trimmed == ":" {
+			state.pendingPairKey = prevClean
+		}
 		state.pendingHashKey = false
 		state.pendingSessionKey = false
 	}
