@@ -2870,6 +2870,14 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// High confidence threshold (e.g. 1.2) means the score must exceed baseline * 1.2
 	threshold *= cfg.ConfidenceThreshold
 
+	// A name printed by a program (QuorumCnxManager$Listener@493) is scored word
+	// by word. Asked only here, so a token under the threshold costs nothing.
+	if !forcedSensitive && !contextSensitive && score > threshold {
+		if s, ok := st.codeNameComplexity(content); ok {
+			score = s
+		}
+	}
+
 	// If it is explicitly forced by a sensitive key context, we bypass the entropy threshold.
 	if forcedSensitive || score > threshold {
 		quoteChar := byte(0)
