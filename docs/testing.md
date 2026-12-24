@@ -89,7 +89,14 @@ go test -bench=. -benchmem ./pkg/scanner                               # microbe
 scripts/bench-gate.sh                                                  # this branch against origin/main, the PR gate
 BASE_REF="$(cat benchmark/baseline-ref)" THRESHOLD_PCT=15 WARN_PCT=8 scripts/bench-gate.sh   # against the accepted baseline
 BASE_REF=origin/main RUNS=7 LINES=500000 benchmark/run_benchmarks.sh   # end-to-end CLI throughput, old and new binaries interleaved
+go run benchmark/loghub.go                                             # lines changed in 32,000 lines of public logs
 ```
+
+`benchmark/loghub.go` counts false positives: the public logs hold no planted
+secrets, so nearly every changed line is one. It downloads 16 samples of
+[Loghub](https://github.com/logpai/loghub) into the user cache directory on the
+first run. Write detection rules against its `tune` group and use the `check`
+group to see whether they hold on other logs.
 
 `scripts/bench-gate.sh` builds the scanner benchmarks at a base ref and at the
 working tree, runs them interleaved and compares them with benchstat; it fails
