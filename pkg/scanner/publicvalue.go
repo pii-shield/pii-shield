@@ -34,6 +34,10 @@ func isMachineValue(token string) bool {
 // commit hash (actions/checkout@<40 hex>). The same hex under another key
 // stays hidden, since a secret looks the same.
 func isContentDigest(tok, afterKey string) bool {
+	// This runs on every token, and the shortest form is a name, @ and 40 hex.
+	if len(tok) < 42 {
+		return false
+	}
 	val := strings.TrimRight(tok, `,;"'`)
 	if name, commit, ok := strings.Cut(val, "@"); ok {
 		return isGitHash(commit) && isRepositoryName(name)
