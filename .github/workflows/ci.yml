@@ -296,7 +296,9 @@ jobs:
       if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref_name, 'scanner-') }}
       run: |
         refs="origin/main"
-        git rev-parse --verify -q origin/scanner-false-positives-loghub && refs="$refs origin/scanner-false-positives-loghub"
+        for b in scanner-false-positives-loghub scanner-speed-poc; do
+          git rev-parse --verify -q "origin/$b" >/dev/null && refs="$refs origin/$b"
+        done
         # shellcheck disable=SC2086 # a list of refs
         scripts/cli-speed.sh $refs HEAD
     - name: Run benchmarks (push, no base to compare)
