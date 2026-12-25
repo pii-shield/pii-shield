@@ -24,6 +24,9 @@ type keyMatcher struct {
 	// class maps a byte to its column in next; 0 is every byte that appears
 	// in no entry, and it always leads back towards the root.
 	class [256]uint8
+	// fold is class for a byte of a key as it was written: a capital has the
+	// column of its small letter, and wideByte marks a byte outside ASCII.
+	fold [256]uint8
 	// next holds the transition table as row offsets: a state is the offset
 	// of its row, the root is 0, and next[state+class[b]] is the state after
 	// byte b.
@@ -35,6 +38,11 @@ type keyMatcher struct {
 	// key.
 	always bool
 }
+
+// wideByte is the column in fold of every byte outside ASCII. A list with so
+// many different bytes that a letter gets this column too costs a second look
+// at the byte, nothing else.
+const wideByte = 255
 
 // newKeyMatcher builds the matcher for keys. Entries with an upper-case
 // ASCII letter are skipped (see keyMatcher).
@@ -59,6 +67,14 @@ func newKeyMatcher(keys []string) *keyMatcher {
 				m.class[p[i]] = uint8(n)
 				n++
 			}
+		}
+	}
+
+	for b := range m.fold {
+		if b >= utf8.RuneSelf {
+			m.fold[b] = wideByte
+		} else {
+			m.fold[b] = m.class[lowerASCIIByte(byte(b))]
 		}
 	}
 
@@ -123,15 +139,12 @@ func (m *keyMatcher) find(key string) (found bool, lowered string) {
 	}
 	s := int32(0)
 	for i := 0; i < len(key); i++ {
-		b := key[i]
-		if b >= utf8.RuneSelf {
+		c := m.fold[key[i]]
+		if c == wideByte && key[i] >= utf8.RuneSelf {
 			lowered = strings.ToLower(key)
 			return m.walk(lowered), lowered
 		}
-		if 'A' <= b && b <= 'Z' {
-			b += 'a' - 'A'
-		}
-		s = m.next[s+int32(m.class[b])]
+		s = m.next[s+int32(c)]
 		if m.hit[s] {
 			return true, ""
 		}

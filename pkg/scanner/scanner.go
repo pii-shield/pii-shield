@@ -88,7 +88,7 @@ var (
 	// CJK and full-width brackets are checked in isSepRune.
 	sepTable [utf8.RuneSelf]bool
 	// innerByte marks the ASCII bytes that scanSegmentFrom steps over.
-	innerByte [utf8.RuneSelf]bool
+	innerByte [256]bool
 
 	bufferPool = sync.Pool{
 		New: func() interface{} {
@@ -151,7 +151,7 @@ func init() {
 	for _, c := range []byte(" \t,;[]{}()<>") {
 		sepTable[c] = true
 	}
-	for c := range innerByte {
+	for c := range sepTable {
 		innerByte[c] = !sepTable[c]
 	}
 	// The bytes that scanSegmentFrom looks at outside quotes besides these.
@@ -1377,16 +1377,20 @@ func isASCIIString(s string) bool {
 // the two forms cannot be mixed up: the string(buf[:n]) in their
 // comparison and map index does not allocate.
 type loweredToken struct {
-	src  string
-	buf  [64]byte
-	n    int    // bytes of buf in use when ascii
-	heap string // the strings.ToLower copy when !ascii
+	src string
+	buf [64]byte
+	n   int    // bytes of buf in use when ascii
+	low string // the lowered token when it is not in buf: src or a copy
 	// ascii is true when buf holds the lowered token.
 	ascii bool
 }
 
 func newLoweredToken(src string) loweredToken {
 	t := loweredToken{src: src}
+	if class := classOf(src); !class.has(hasUpper | hasWide) {
+		t.ascii, t.low = true, src // lowered as it is
+		return t
+	}
 	if len(src) <= len(t.buf) && !hasNonASCII(src) {
 		t.ascii = true
 		for i := 0; i < len(src); i++ {
@@ -1395,24 +1399,24 @@ func newLoweredToken(src string) loweredToken {
 		t.n = len(src)
 		return t
 	}
-	t.heap = strings.ToLower(src)
+	t.low = strings.ToLower(src)
 	return t
 }
 
 // is reports whether the lowered token is lit.
 func (t *loweredToken) is(lit string) bool {
-	if t.ascii {
-		return string(t.buf[:t.n]) == lit
+	if t.low != "" {
+		return t.low == lit
 	}
-	return t.heap == lit
+	return string(t.buf[:t.n]) == lit
 }
 
 // in reports whether the lowered token is in the word set.
 func (t *loweredToken) in(words map[string]bool) bool {
-	if t.ascii {
-		return words[string(t.buf[:t.n])]
+	if t.low != "" {
+		return words[t.low]
 	}
-	return words[t.heap]
+	return words[string(t.buf[:t.n])]
 }
 
 // forBigrams is the string calculateBigramAdjustment scores: the token as it
@@ -1422,7 +1426,7 @@ func (t *loweredToken) forBigrams() string {
 	if t.ascii {
 		return t.src
 	}
-	return t.heap
+	return t.low
 }
 
 // valueLiterals are the JSON and Python literals (true, false, null, none)
@@ -1764,9 +1768,17 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 	i := 0
 	for i < n {
 		// Most bytes neither end a token nor start anything.
-		if c := segment[i]; c < utf8.RuneSelf && (!inQuote && innerByte[c] || inQuote && c != '\\' && rune(c) != quoteChar) {
-			i++
-			continue
+		if !inQuote {
+			for i < n && innerByte[segment[i]] {
+				i++
+			}
+		} else {
+			for i < n && segment[i] < utf8.RuneSelf && segment[i] != '\\' && rune(segment[i]) != quoteChar {
+				i++
+			}
+		}
+		if i == n {
+			break
 		}
 		r, width := utf8.DecodeRuneInString(segment[i:])
 		if r == utf8.RuneError {
@@ -2062,7 +2074,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// A value that reached here with a marker glued to more text, such as
 	// [HIDDEN:abc123]( inside a quoted pair, goes back through the tokenizer,
 	// which splits the marker off.
-	if strings.Contains(rawToken, "[HIDDEN") {
+	if class.has(hasBracket) && strings.Contains(rawToken, "[HIDDEN") {
 		// A URL whose password is a marker from an earlier pass (see the
 		// same guard in scanSegment) goes to the URL handling, which keeps
 		// the marker.
@@ -2146,7 +2158,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// further down, as before.
 	// Both checks need a quote first, an '=' and a '&' or a line break, which
 	// most tokens do not have; the cheap tests come first.
-	if !forcedSensitive && len(rawToken) > 0 && (rawToken[0] == '"' || rawToken[0] == '\'') && strings.IndexByte(rawToken, '=') >= 0 && strings.ContainsAny(rawToken, "&\\\n") {
+	if !forcedSensitive && class.has(hasEqual) && len(rawToken) > 0 && (rawToken[0] == '"' || rawToken[0] == '\'') && strings.ContainsAny(rawToken, "&\\\n") {
 		if isBalancedQuoted(rawToken) {
 			if inner := rawToken[1 : len(rawToken)-1]; strings.IndexByte(inner, rawToken[0]) < 0 && hasChainBoundary(inner) {
 				sb.WriteByte(rawToken[0])
@@ -2175,7 +2187,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// and password="Kaffee1977?" went to the URL handling, which found no
 	// parameter and wrote them out whole, while password=Kaffee1977 was
 	// hidden.
-	if strings.Contains(rawToken, "://") || hasQueryShape(rawToken) {
+	if class.has(hasColon) && strings.Contains(rawToken, "://") || class.has(hasQuestion) && hasQueryShape(rawToken) {
 		// A quoted phrase with a URL in it ("curl -H 'Authorization: Bearer
 		// <key>' https://api/x" as a JSON value, msg="fetched https://... with
 		// <key>") is text, not a URL: a URL has no spaces. It went to the URL
@@ -2212,7 +2224,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 		return false
 	}
 
-	if hasTelegramShape(rawToken) {
+	if class.has(hasColon) && hasTelegramShape(rawToken) {
 		// A Telegram bot token is the one signature with a colon in it. It is
 		// hidden whole before processColonPair can cut it into an id and a
 		// tail that no rule matches on its own. Every other signature reaches
@@ -2238,7 +2250,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// the default time format of pino, winston and most JSON loggers. A value
 	// under a sensitive key is hidden whole before this point, and a token that
 	// only starts with a timestamp still goes through the splitters.
-	if !forcedSensitive && isISO8601Timestamp(trimQuotes(rawToken)) {
+	if !forcedSensitive && class.has(hasColon) && isISO8601Timestamp(trimQuotes(rawToken)) {
 		sb.WriteString(rawToken)
 		return false
 	}
@@ -2253,7 +2265,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// it is and the message is read as it would be on its own, so a key the
 	// message starts with ("INFO:auth:Password: x", "DEBUG:root:password
 	// hunter2") still forces its value and a plain word does not.
-	if !forcedSensitive {
+	if !forcedSensitive && class.has(hasColon) {
 		if end := pythonLogPrefixEnd(rawToken); end > 0 {
 			sb.WriteString(rawToken[:end])
 			if end == len(rawToken) {
@@ -2297,9 +2309,10 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	}
 
 	// 1. Check for Key=Value (e.g. key=value)
-	isKey, handled := st.processEqualPair(rawToken, forcedSensitive, overrideSensitivity, sb, depth)
-	if handled {
-		return isKey
+	if class.has(hasEqual) {
+		if isKey, handled := st.processEqualPair(rawToken, forcedSensitive, overrideSensitivity, sb, depth); handled {
+			return isKey
+		}
 	}
 
 	// 2. Check for Key:Value (e.g. "key": "value" or "key":value)
@@ -2309,7 +2322,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 	// one took the key into the marker with it. Split on it the way the
 	// ASCII colon splits, when the token has no ASCII separator of its own.
 	// The lead byte is checked first: this runs on every token.
-	if i := strings.IndexByte(rawToken, fullWidthColon[0]); i > 0 && strings.HasPrefix(rawToken[i:], fullWidthColon) && !strings.ContainsAny(rawToken, ":=\"'") {
+	if i := strings.IndexByte(rawToken, fullWidthColon[0]); class.has(hasWide) && i > 0 && strings.HasPrefix(rawToken[i:], fullWidthColon) && !strings.ContainsAny(rawToken, ":=\"'") {
 		key, val := rawToken[:i], rawToken[i+len(fullWidthColon):]
 		keySensitive := st.isSensitiveKey(key) || overrideSensitivity
 		st.writeKeyHalf(key, sb)
@@ -2319,9 +2332,10 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 		}
 		return st.processTokenLogic(val, keySensitive, false, true, false, false, sb, depth+1)
 	}
-	isKey, handled = st.processColonPair(rawToken, overrideSensitivity, sb, depth)
-	if handled {
-		return isKey
+	if class.has(hasColon) {
+		if isKey, handled := st.processColonPair(rawToken, overrideSensitivity, sb, depth); handled {
+			return isKey
+		}
 	}
 
 	// 3. Single Token parsing (Value or Key)
@@ -4136,7 +4150,7 @@ func isSafeClass(token string, class tokenClass) bool {
 
 	// Usage of Helper Functions to reduce complexity
 	// Note: isUUID is checked via Hybrid Validation, so it's not here
-	if isIPv6(token) || isTimestamp(token) || isImage(token) {
+	if class.has(hasColon) && isIPv6(token) || isTimestamp(token) || isImage(token) {
 		return true
 	}
 
@@ -4651,6 +4665,12 @@ func FindLuhnSequences(line string) []Range {
 		}
 		if runEnd-i < maxLen {
 			maxLen = runEnd - i
+		}
+
+		// The letter or digit before this one belongs to the same word, so none
+		// of the lengths passes isValidBoundary.
+		if s := digitIndices[i]; s > 0 && (isASCIIDigit(line[s-1]) || isASCIILetter(line[s-1])) {
+			continue
 		}
 
 		for L := 13; L <= maxLen; L++ {

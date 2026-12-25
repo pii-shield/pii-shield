@@ -17,6 +17,8 @@ const (
 	hasEqual
 	hasColon
 	hasQuote // " or '
+	hasBracket
+	hasQuestion
 	// hasStructure is set by the bytes of which one is in every token that
 	// processTokenLogic takes apart: a pair, a quoted value, a URL or its
 	// query, a marker, an escape. The full-width colon is not ASCII and is
@@ -54,6 +56,8 @@ var byteClasses = func() (t [256]tokenClass) {
 	mark("=", hasEqual)
 	mark(":", hasColon)
 	mark(`"'`, hasQuote)
+	mark("[", hasBracket)
+	mark("?", hasQuestion)
 	mark(":='\"`?[\\", hasStructure)
 	mark(`:./\_`, hasShape)
 	mark("-._/", hasJoint)
