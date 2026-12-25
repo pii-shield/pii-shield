@@ -362,14 +362,30 @@ func streamPipeOnce(path string, metricsEnabled bool, failPolicy string, out io.
 	return nil
 }
 
+// inputPairs follows the input stream line by line, so the value of a pair is
+// hidden when its name stands on a line above. Only the reader uses it.
+var inputPairs scanner.PairFollower
+
 func processLine(text string, metricsEnabled bool, failPolicy string, out io.Writer) {
+	processInput(inputLine{text, inputPairs.Next(text)}, metricsEnabled, failPolicy, out)
+}
+
+// inputLine is one line of the input. namedValue is what PairFollower.Next
+// reported for it: known only in input order, so the reader records it before
+// the lines are spread over the workers.
+type inputLine struct {
+	text       string
+	namedValue bool
+}
+
+func processInput(in inputLine, metricsEnabled bool, failPolicy string, out io.Writer) {
 	// With PII_WORKERS above 1 the line goes to the workers, which write
 	// it out in input order (parallel.go).
 	if p, ok := out.(*parallelSanitizer); ok {
-		p.submit(text)
+		p.submit(in)
 		return
 	}
-	line, marker := sanitizeLine(text, metricsEnabled, failPolicy)
+	line, marker := sanitizeLine(in, metricsEnabled, failPolicy)
 	if marker {
 		writeMarker(out, line)
 		return
@@ -382,7 +398,8 @@ func processLine(text string, metricsEnabled bool, failPolicy string, out io.Wri
 // out for it. marker is true when that is a stream marker in place of the
 // line. It writes nothing itself, so the workers of a parallelSanitizer can
 // call it on several lines at once.
-func sanitizeLine(text string, metricsEnabled bool, failPolicy string) (line string, marker bool) {
+func sanitizeLine(in inputLine, metricsEnabled bool, failPolicy string) (line string, marker bool) {
+	text := in.text
 	// Catch panics per line
 	defer func() {
 		if r := recover(); r != nil {
@@ -410,7 +427,12 @@ func sanitizeLine(text string, metricsEnabled bool, failPolicy string) (line str
 	}
 
 	// Core logic
-	cleaned := scanner.ScanAndRedact(text)
+	var cleaned string
+	if in.namedValue {
+		cleaned = scanner.ScanAndRedactNamedValue(text)
+	} else {
+		cleaned = scanner.ScanAndRedact(text)
+	}
 
 	if metricsEnabled {
 		metrics.ProcessingDuration.Observe(time.Since(start).Seconds())

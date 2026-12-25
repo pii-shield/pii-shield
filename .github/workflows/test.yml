@@ -2,7 +2,7 @@ name: Test Coverage & SDKs
 
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: [ "main", "dev", "scanner-*" ]
   pull_request:
     branches: [ "main", "dev" ]
 

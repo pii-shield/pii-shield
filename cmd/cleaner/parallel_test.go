@@ -191,9 +191,9 @@ func TestParallelLingerSendsPartialBatch(t *testing.T) {
 	defer p.Close()
 
 	// The first line goes to the only worker, which blocks in the callback.
-	p.submit("contact john.doe@example.com now")
+	p.submit(inputLine{text: "contact john.doe@example.com now"})
 	// The second line finds the worker busy and stays in the batch.
-	p.submit("plain line with nothing in it")
+	p.submit(inputLine{text: "plain line with nothing in it"})
 	waitFor(t, "the timer to send the waiting batch", func() bool { return p.inFlight.Load() == 2 })
 
 	close(release)
@@ -228,7 +228,7 @@ func TestParallelBackPressureBoundsQueuedLines(t *testing.T) {
 	go func() {
 		defer close(done)
 		for _, l := range lines {
-			p.submit(l)
+			p.submit(inputLine{text: l})
 			submitted.Add(1)
 		}
 	}()
@@ -266,11 +266,11 @@ func TestParallelCloseDrainsThenPassesThrough(t *testing.T) {
 	var out lockedBuffer
 	p := newParallelSanitizer(&out, 4, false, "open")
 	for _, l := range lines {
-		p.submit(l)
+		p.submit(inputLine{text: l})
 	}
 	p.Close()
 	p.Close() // a second Close is a no-op
-	p.submit(late)
+	p.submit(inputLine{text: late})
 	writeMarker(p, "[PII_SHIELD_WARN: BUFFER_OVERFLOW, STREAM_BROKEN]")
 
 	want += "[PII_SHIELD_WARN: BUFFER_OVERFLOW, STREAM_BROKEN]\n"
@@ -358,5 +358,26 @@ func TestMainWorkersMatchSequential(t *testing.T) {
 				t.Errorf("output differs from one line at a time: %s", firstDifference(want, got))
 			}
 		})
+	}
+}
+
+// TestPairOverTwoLinesOnWorkers: the name of a pair and its value go to
+// different batches and workers, and the value is hidden all the same.
+func TestPairOverTwoLinesOnWorkers(t *testing.T) {
+	var lines []string
+	for i := range 2000 {
+		lines = append(lines, "- name: DB_PASSWORD", "  value: hunter", "- name: DB_HOST", "  value: hunter")
+		if i%3 == 0 {
+			lines = append(lines, "server started") // move the pairs across the batch boundary
+		}
+	}
+	want := sequentialOutput(lines, "open")
+	if hidden, kept := strings.Count(want, "value: [HIDDEN:"), strings.Count(want, "value: hunter"); hidden != 2000 || kept != 2000 {
+		t.Fatalf("one line at a time: %d values hidden, %d kept, want 2000 of each", hidden, kept)
+	}
+	for _, workers := range []int{2, 8} {
+		if got := parallelOutput(lines, workers, "open"); got != want {
+			t.Errorf("%d workers: %s", workers, firstDifference(want, got))
+		}
 	}
 }

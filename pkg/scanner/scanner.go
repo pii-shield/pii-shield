@@ -13,6 +13,7 @@ import (
 	"hash"
 	"log"
 	"math"
+	"math/bits"
 	"os"
 	"regexp"
 	"strconv"
@@ -69,6 +70,8 @@ type configState struct {
 	// bigrams is EnglishBigramFreqs as a table with this config's default
 	// score filled in; see bigrams.go.
 	bigrams *bigramTable
+	// plainTokens turns the fast path of passPlainToken on.
+	plainTokens bool
 }
 
 // activeConfig holds the currently published *configState.
@@ -79,13 +82,13 @@ func cfgState() *configState { return activeConfig.Load() }
 
 var (
 	// UUID regex to skip false positive entropy unless forced
-	uuidRegex = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
 	logTable [256]float64
 
 	// sepTable marks scanSegment's ASCII separator set " \t,;[]{}()<>"; the
 	// CJK and full-width brackets are checked in isSepRune.
 	sepTable [utf8.RuneSelf]bool
+	// innerByte marks the ASCII bytes that scanSegmentFrom steps over.
+	innerByte [utf8.RuneSelf]bool
 
 	bufferPool = sync.Pool{
 		New: func() interface{} {
@@ -147,6 +150,13 @@ func init() {
 
 	for _, c := range []byte(" \t,;[]{}()<>") {
 		sepTable[c] = true
+	}
+	for c := range innerByte {
+		innerByte[c] = !sepTable[c]
+	}
+	// The bytes that scanSegmentFrom looks at outside quotes besides these.
+	for _, c := range []byte("'\"\\&\n") {
+		innerByte[c] = false
 	}
 }
 
@@ -625,6 +635,7 @@ func buildConfigState(cfg Config) *configState {
 		hmacPool:       pool,
 		keyMatcher:     newKeyMatcher(cfg.SensitiveKeys),
 		bigrams:        newBigramTable(cfg.BigramDefaultScore),
+		plainTokens:    plainTokensAllowed(&cfg, re != nil),
 	}
 }
 
@@ -749,14 +760,15 @@ func (st *configState) calculateComplexity(token string) float64 {
 	// or a digit is an unknown bigram, which pulls an English compound out of
 	// the English band. A secret is a random run, and a random run fails the
 	// part shape or scores high on its own, so it is still caught.
-	if !st.isWordCompound(token) {
+	set := byteSetOf(token)
+	if !set.has(compoundBytes) || !st.isWordCompound(token) {
 		// A letters-only camelCase name with no separator at all
 		// (SecurityCtrlr, an OCPP 2.0.1 component) is scored word by word too:
 		// scored as one run, an abbreviated word (Ctrlr) breaks the English
 		// pairs and lifts the name over the threshold. A token with / or -
 		// stays one run (see partComplexity).
-		if st.isCamelDigitCompound(token) ||
-			(!strings.ContainsAny(token, "-._/") && st.isCamelWordCompound(token)) {
+		if set.has(digitBytes) && st.isCamelDigitCompound(token) ||
+			!set.has(compoundBytes) && st.isCamelWordCompound(token) {
 			return st.camelPartsComplexity(token)
 		}
 		return st.calculateRawComplexity(token)
@@ -1080,6 +1092,9 @@ func (st *configState) namesSecret(token string) bool {
 	}
 	for _, sk := range st.config.SensitiveKeys {
 		if bytes.Contains(low, []byte(sk)) {
+			if st.secretWordIsOrdinary(token) {
+				break
+			}
 			return true
 		}
 	}
@@ -1174,7 +1189,10 @@ func calculateShannon(token string) float64 {
 	// If non-ASCII found, falls back to map. Only bytes below utf8.RuneSelf
 	// are ever counted here, so the array stops there: zeroing and ranging
 	// 256 entries cost a short token more than the counting itself.
+	// present marks the counted bytes, so the sum visits only those, in the
+	// same order as a walk over the whole array would.
 	var counts [utf8.RuneSelf]int
+	var present [2]uint64
 	isASCII := true
 	totalChars := 0
 
@@ -1186,6 +1204,7 @@ func calculateShannon(token string) float64 {
 			break
 		}
 		counts[b]++
+		present[b>>6] |= 1 << (b & 63)
 		totalChars++
 	}
 
@@ -1200,18 +1219,18 @@ func calculateShannon(token string) float64 {
 		} else {
 			logLen = math.Log2(float64(totalChars))
 		}
-		for _, count := range counts {
-			if count == 0 {
-				continue
+		for half, set := range present {
+			for ; set != 0; set &= set - 1 {
+				count := counts[half<<6|bits.TrailingZeros64(set)]
+				var logCount float64
+				if count < 256 {
+					logCount = logTable[count]
+				} else {
+					logCount = math.Log2(float64(count))
+				}
+				p := float64(count) / float64(totalChars)
+				entropy -= p * (logCount - logLen)
 			}
-			var logCount float64
-			if count < 256 {
-				logCount = logTable[count]
-			} else {
-				logCount = math.Log2(float64(count))
-			}
-			p := float64(count) / float64(totalChars)
-			entropy -= p * (logCount - logLen)
 		}
 		return entropy
 	}
@@ -1515,6 +1534,7 @@ func (st *configState) ScanAndRedactText(text string) string {
 	}
 	var sb strings.Builder
 	sb.Grow(len(text) + 100)
+	var pairs PairFollower
 	for len(text) > 0 {
 		line, ending := text, ""
 		if i := strings.IndexByte(text, '\n'); i >= 0 {
@@ -1525,7 +1545,11 @@ func (st *configState) ScanAndRedactText(text string) string {
 		if strings.HasSuffix(line, "\r") {
 			line, ending = line[:len(line)-1], "\r"+ending
 		}
-		sb.WriteString(st.ScanAndRedact(line))
+		if pairs.next(st, line) {
+			sb.WriteString(st.scanNamedValue(line))
+		} else {
+			sb.WriteString(st.ScanAndRedact(line))
+		}
 		sb.WriteString(ending)
 	}
 	return sb.String()
@@ -1588,8 +1612,14 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 
 	// JSON lines are handled by the tokenizer itself (quotes, braces, colon
 	// pairs) — deliberately no encoding/json parse here; see compact_json_test.go.
+	st.scanCarved(logLine, sb, depth, segmentState{})
+}
 
-	luhnRanges := FindLuhnSequences(logLine)
+// scanCarved carves the cards, phones and identity numbers out of a line and
+// scans what is left. state is where the first piece starts: empty at the
+// start of a line, or the value slot of a sensitive key (see scanNamedValue).
+func (st *configState) scanCarved(logLine string, sb *strings.Builder, depth int, state segmentState) {
+	luhnRanges := dropPublicIDs(logLine, FindLuhnSequences(logLine))
 
 	// Hybrid Validation: Reduce false positive Luhn matches if confidence threshold is strictly elevated
 	if st.config.ConfidenceThreshold > 1.2 {
@@ -1628,8 +1658,9 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 		}
 		if start > chunkStart {
 			safeSegment := logLine[chunkStart:start]
-			inQuote, quoteChar = st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar)
+			inQuote, quoteChar = st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar, state)
 		}
+		state = segmentState{}
 
 		secret := logLine[cv.Start:cv.End]
 		if quote != 0 {
@@ -1656,7 +1687,7 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 
 	if chunkStart < len(logLine) {
 		safeSegment := logLine[chunkStart:]
-		st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar)
+		st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar, state)
 	}
 }
 
@@ -1707,7 +1738,7 @@ func mergeCarves(cards []Range, nums []shapedNumber) []carve {
 // scanSegment implements a Context-Aware & Quote-Aware Tokenizer.
 // It handles: escaped quotes, spaces, and sensitive key tracking.
 func (st *configState) scanSegment(segment string, sb *strings.Builder, depth int) {
-	st.scanSegmentFrom(segment, sb, depth, false, 0)
+	st.scanSegmentFrom(segment, sb, depth, false, 0, segmentState{})
 }
 
 // scanSegmentFrom is scanSegment starting inside a quoted string when inQuote
@@ -1716,16 +1747,19 @@ func (st *configState) scanSegment(segment string, sb *strings.Builder, depth in
 // carves out; scanning the pieces with a fresh quote state each inverted the
 // quoting of everything after a number inside a quoted request line, and the
 // User-Agent that followed was hidden as a "quoted" value.
-func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, depth int, inQuote bool, quoteChar rune) (bool, rune) {
+func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, depth int, inQuote bool, quoteChar rune, state segmentState) (bool, rune) {
 	n := len(segment)
 	start := 0
 	seenInvalid := false // Track invalid UTF-8 sequence
 
-	state := segmentState{}
-
 	// Manual Byte Loop for precise control and skipping
 	i := 0
 	for i < n {
+		// Most bytes neither end a token nor start anything.
+		if c := segment[i]; c < utf8.RuneSelf && (!inQuote && innerByte[c] || inQuote && c != '\\' && rune(c) != quoteChar) {
+			i++
+			continue
+		}
 		r, width := utf8.DecodeRuneInString(segment[i:])
 		if r == utf8.RuneError {
 			if width == 1 {
@@ -1801,16 +1835,23 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 				// The marker is the value the preceding key, context word
 				// ("Error") or "Bearer" was waiting for, so it consumes them
 				// exactly as the original token did on the first pass.
-				state.pendingKeySensitive = false
-				state.pendingContextSensitive = false
-				state.pendingBearer = false
-				state.pendingBasic = false
-				state.pendingScheme = false
-				state.isInValuePos = false
+				state.valueWritten()
 				state.afterMarker = true
 				i += end + 1
 				start = i
 				seenInvalid = false
+				continue
+			}
+		}
+
+		if r == '{' {
+			if from, to, ok := st.keyedReference(segment, start, i, &state); ok {
+				if from > start {
+					st.processAndAppend(segment[start:from], sb, &state, depth)
+				}
+				sb.WriteString(segment[from:to])
+				state.valueWritten()
+				i, start = to, to
 				continue
 			}
 		}
@@ -1975,6 +2016,16 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// token instead of descending further (see maxTokenRecursionDepth).
 	if depth > maxTokenRecursionDepth {
 		st.processSingleToken(trimQuotes(rawToken), rawToken, forcedSensitive, contextSensitive, true, sb)
+		return false
+	}
+
+	// Most tokens hold nothing that the steps below take apart.
+	if !structureBytes.in(rawToken) {
+		if !isValuePos && (st.isSensitiveKey(rawToken) || overrideSensitivity) {
+			sb.WriteString(rawToken)
+			return true
+		}
+		st.processSingleToken(rawToken, rawToken, forcedSensitive, contextSensitive, autoQuote, sb)
 		return false
 	}
 
@@ -2764,6 +2815,12 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 		}
 	}
 
+	// password: "${DB_PASSWORD}" names a variable and holds no secret.
+	if forcedSensitive && st.isReference(content) {
+		sb.WriteString(original)
+		return
+	}
+
 	// 2.5 Deterministic Check: built-in secret signatures. Runs after the user's
 	// own rules (so a custom rule or a safe rule still wins) but before the
 	// length, space and entropy heuristics, because a valid-format token with a
@@ -2818,7 +2875,7 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// 3.5 Hybrid Validation (Confidence & Pattern Skipping)
 	if !forcedSensitive {
 		// Skip UUIDs if they lack specific keyword context
-		if len(content) == 36 && uuidRegex.MatchString(content) {
+		if isUUID(content) {
 			if !contextSensitive {
 				sb.WriteString(original)
 				return
@@ -2869,6 +2926,22 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// Apply Hybrid Confidence Threshold
 	// High confidence threshold (e.g. 1.2) means the score must exceed baseline * 1.2
 	threshold *= cfg.ConfidenceThreshold
+
+	// An id in the exact format of a known program (blk_…, attempt_…,
+	// req-<uuid>) is no secret, on an ERROR line either, and neither is a
+	// memory address.
+	if !forcedSensitive && score > threshold && (isPublicID(content) || isMachineValue(content)) {
+		sb.WriteString(original)
+		return
+	}
+
+	// A name printed by a program (QuorumCnxManager$Listener@493) is scored word
+	// by word. Asked only here, so a token under the threshold costs nothing.
+	if !forcedSensitive && !contextSensitive && score > threshold {
+		if s, ok := st.printedNameComplexity(content); ok {
+			score = s
+		}
+	}
 
 	// If it is explicitly forced by a sensitive key context, we bypass the entropy threshold.
 	if forcedSensitive || score > threshold {
@@ -2980,7 +3053,7 @@ func (st *configState) processEqualPair(rawToken string, forcedSensitive bool, o
 				return false, true
 			}
 
-			keySensitive := st.isSensitivePairKey(key) || overrideSensitivity
+			keySensitive := st.isSensitivePairKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity
 
 			sb.WriteString(quote)
 			st.writeKeyHalf(key, sb)
@@ -3024,7 +3097,7 @@ func (st *configState) processEqualPair(rawToken string, forcedSensitive bool, o
 		key := rawToken[:idx] // Up to =
 		val := rawToken[idx+1:]
 
-		keySensitive := st.isSensitivePairKey(key) || overrideSensitivity ||
+		keySensitive := st.isSensitivePairKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity ||
 			(isSessionKey(key) && st.isSessionTokenValue(val))
 
 		st.writeKeyHalf(key, sb)
@@ -3288,7 +3361,7 @@ func (st *configState) processColonPair(rawToken string, overrideSensitivity boo
 		val := rawToken[idx+1:]
 
 		key := trimQuotes(keyRaw)
-		keySensitive := st.isSensitiveKey(key) || overrideSensitivity ||
+		keySensitive := st.isSensitiveKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity ||
 			(isSessionKey(key) && st.isSessionTokenValue(trimQuotes(val)))
 
 		// Recursively process val? Val might be empty if "key:"
@@ -3342,6 +3415,10 @@ func (st *configState) processColonPair(rawToken string, overrideSensitivity boo
 
 		sb.WriteString(keyRaw) // Write original key (with quotes)
 		sb.WriteRune(':')
+		if !keySensitive && isContentDigest(val, key) && !st.matchesCustomRule(val) {
+			sb.WriteString(val)
+			return false, true
+		}
 		// Route through processTokenLogic's isValuePos handling instead of
 		// calling processSingleToken directly: a quoted multi-word value (e.g.
 		// compact JSON with no space after ':') must be unwrapped and
@@ -3373,7 +3450,8 @@ func (st *configState) isSensitiveKey(key string) bool {
 	// the matcher makes only for a key with a non-ASCII byte and the rest of
 	// this function only when a match needs it.
 	found, k := st.keyMatcher.find(key)
-	if found {
+	// author, keycode and AssignedMaps only contain a sensitive word.
+	if found && !st.secretWordIsOrdinary(key) {
 		if k == "" {
 			k = strings.ToLower(key)
 		}
@@ -3786,7 +3864,8 @@ func (st *configState) maskURLParameters(url string, sb *strings.Builder, depth 
 					st.redactWithHMAC(val, st.entityLabel("key"), "key", sb)
 				} else {
 					score := st.calculateComplexity(val)
-					if score > entropyThreshold {
+					if score > entropyThreshold && !st.isTraceIDUnderKey(val, key) &&
+						(!isPublicID(val) || st.matchesCustomRule(val)) {
 						sb.WriteString(key)
 						sb.WriteRune('=')
 						st.redactWithHMAC(val, st.entityLabel("url"), "entropy", sb)
@@ -3969,7 +4048,7 @@ func (st *configState) isSecretPathSegment(seg string) bool {
 	if !letters || !digits {
 		return false
 	}
-	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || (len(seg) == 36 && uuidRegex.MatchString(seg)) {
+	if isGitHash(seg) || isGitHashRange(seg) || isMongoObjectID(seg) || isUUID(seg) || isPublicID(seg) {
 		return false
 	}
 	// A content digest in a path (/blobs/sha256/<64 hex>, a SHA-512 of 128)
@@ -4023,6 +4102,10 @@ func (st *configState) isSafeRegexWhitelisted(content string) bool {
 
 func isSafe(token string) bool {
 	// Note: URL check moved up to processTokenLogic to handle masking.
+
+	if !safeShapeBytes.in(token) {
+		return isTimestamp(token) || isGitHash(token) || isMongoObjectID(token) || isSSHKey(token)
+	}
 
 	// URL / Protocol (Fallback only)
 	if strings.Contains(token, "://") {
@@ -4780,6 +4863,9 @@ type segmentState struct {
 	prevClean            string // the previous token without quotes and a trailing separator
 
 	pendingHashKey bool // True if the previous token was a commit/sha key ("commit": or git_sha=)
+	// The key of the previous token when that token ended with a separator
+	// ("trace_id":, traceId=) or was a lone one after the key (trace_id =).
+	pendingPairKey string
 	// True if the previous token was a session or cookie key with its
 	// separator ("sid:", "Set-Cookie:", "session_id":): the next token is
 	// hidden when it has the shape of a session token (isSessionTokenValue).
@@ -4800,8 +4886,23 @@ type segmentState struct {
 	// of the log prefix (thread, logger), not the thing the error is about.
 	bracketAfterContext bool
 
+	// True if the previous token was a key that a word in front makes more than
+	// a field (license key:, see isTwoWordKey).
+	twoWordKey bool
+
 	// True if the pending key names a secret outright (see keyNamesSecret).
 	keyNamesSecret bool
+}
+
+// valueWritten drops what the tokens before a value have said about it: the
+// value has been written without processAndAppend.
+func (state *segmentState) valueWritten() {
+	state.pendingKeySensitive = false
+	state.pendingContextSensitive = false
+	state.pendingBearer = false
+	state.pendingBasic = false
+	state.pendingScheme = false
+	state.isInValuePos = false
 }
 
 // looksLikeSecretWord reports whether a word carries a digit, or a symbol
@@ -4951,6 +5052,10 @@ func splitCompactPair(tok string) (key, val string, ok bool) {
 }
 
 func (st *configState) processAndAppend(token string, sb *strings.Builder, state *segmentState, depth int) {
+	if st.passPlainToken(token, sb, state, depth) {
+		return
+	}
+
 	// 0. Pre-analysis for Generic Key State (before token is consumed/redacted)
 	trimmed := strings.TrimSpace(token)
 	cleanToken := trimmed
@@ -4980,6 +5085,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			state.pendingAfterCopula = false
 			state.prevStrongSecretWord = false
 			state.pendingHashKey = false
+			state.pendingPairKey = ""
 			state.bracketAfterContext = false
 			state.afterMarker = false
 			state.isInValuePos = false
@@ -5060,6 +5166,11 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		// A word with no ASCII in it at all (密码错误 请重试, "wrong
 		// password, retry") cannot be judged by the English table and is a
 		// word; a secret has ASCII in it.
+		forced = false
+	}
+	// key: ca.crt and topologyKey: kubernetes.io/hostname name a field, not a
+	// credential (see isFieldKeyName).
+	if forced && state.isInValuePos && !state.twoWordKey && st.isPlainUnderFieldKey(prevClean, cleanToken) {
 		forced = false
 	}
 	// "key" in prose is how a database names an index or a constraint:
@@ -5173,6 +5284,10 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			state.nextValueIsSensitive = false
 		}
 	}
+	state.twoWordKey = st.isTwoWordKey(prevClean, trimmed)
+	if state.twoWordKey && strings.IndexAny(trimmed, ":=") < len(trimmed)-1 && strings.ContainsAny(trimmed, ":=") {
+		override = true // license key=winter
+	}
 	// An abbreviated commit hash under a commit/sha key (git_sha=a1b2c3d4e5f6,
 	// "commit": "a1b2c3d4e5f6") is a public identifier. isGitHash only knows
 	// the full 40 characters, and a 12-character hash scores above the
@@ -5188,7 +5303,10 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	var isKey bool
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
-	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) {
+	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
+		state.pendingAfterCopula && st.isReference(cleanToken) && !st.matchesCustomRule(cleanToken) ||
+		!forced && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
+			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)
 	} else {
 		// A context word ("Error", "WARNING") lowers the threshold for the
@@ -5283,8 +5401,13 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 
 	if k, isPair := pairKey(trimmed); isPair && (strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "=")) {
 		state.pendingHashKey = isHashKeyName(k) && !st.isSensitiveKey(k)
+		state.pendingPairKey = k
 		state.pendingSessionKey = isSessionKey(k)
 	} else {
+		state.pendingPairKey = ""
+		if trimmed == "=" || trimmed == ":" {
+			state.pendingPairKey = prevClean
+		}
 		state.pendingHashKey = false
 		state.pendingSessionKey = false
 	}
