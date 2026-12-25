@@ -11,6 +11,7 @@ const SNAKE_TO_CAMEL = {
     confidence_score: 'confidenceScore',
     min_secret_length: 'minSecretLength',
     sensitive_keys: 'sensitiveKeys',
+    disable_entropy: 'disableEntropy',
     disable_bigram_check: 'disableBigramCheck',
     adaptive_threshold: 'adaptiveThreshold',
     entity_type_labels: 'entityTypeLabels',

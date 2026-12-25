@@ -86,6 +86,8 @@ spec:
               value: {{ .Values.piiConfig.requireStrongSalt | quote }}
             - name: PII_ENTROPY_THRESHOLD
               value: {{ .Values.piiConfig.entropyThreshold | quote }}
+            - name: PII_DISABLE_ENTROPY
+              value: {{ .Values.piiConfig.disableEntropy | quote }}
             - name: PII_MIN_SECRET_LENGTH
               value: {{ .Values.piiConfig.minSecretLength | quote }}
             {{- if .Values.piiConfig.sensitiveKeys }}

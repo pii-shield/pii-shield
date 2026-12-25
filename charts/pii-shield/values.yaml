@@ -94,6 +94,10 @@ piiConfig:
   # Configuration tuning
   # PII_ENTROPY_THRESHOLD: Shannon entropy threshold (3.0 - 8.0)
   entropyThreshold: "3.6"
+
+  # PII_DISABLE_ENTROPY: "true" hides by rules only: custom regexes, sensitive
+  # keys and known formats. A value is no longer hidden for looking random.
+  disableEntropy: "false"
   
   # PII_MIN_SECRET_LENGTH: Minimum length of a string to be considered a candidate token
   minSecretLength: "6"

@@ -68,6 +68,7 @@ variable, so the scanner's built-in defaults apply.
 | `salt` | `PII_SALT` | plain text — prefer `saltSecretKeyRef` |
 | `saltSecretKeyRef` | `PII_SALT` via `secretKeyRef` | Secret resolved in the pod's namespace |
 | `entropyThreshold` | `PII_ENTROPY_THRESHOLD` | float |
+| `disableEntropy` | `PII_DISABLE_ENTROPY` | bool: hide by rules only, see [Rules only](../CONFIGURATION.md#rules-only) |
 | `minSecretLength` | `PII_MIN_SECRET_LENGTH` | integer ≥ 1 |
 | `sensitiveKeys` | `PII_SENSITIVE_KEYS` | list → comma-separated |
 | `sensitiveKeyPatterns` | `PII_SENSITIVE_KEY_PATTERNS` | list of regexes → comma-separated |
@@ -77,7 +78,7 @@ variable, so the scanner's built-in defaults apply.
 ### Rules without a restart
 
 The controller also renders the rule fields of every `PiiPolicy` —
-`entropyThreshold`, `confidenceThreshold`, `minSecretLength`,
+`entropyThreshold`, `disableEntropy`, `confidenceThreshold`, `minSecretLength`,
 `sensitiveKeys`, `sensitiveKeyPatterns`, `customRegexList`, `safeRegexList`
 — into a ConfigMap named `pii-shield-policy-<policy name>` in the policy's
 namespace (key `policy.json`, the same JSON the SDKs pass to `init_config`,
@@ -92,7 +93,7 @@ ConfigMap refresh — without a restart.
 What stays as it was:
 
 - Once the ConfigMap exists, the webhook no longer sets the rule env vars
-  (`PII_ENTROPY_THRESHOLD`, `PII_CONFIDENCE_THRESHOLD`,
+  (`PII_ENTROPY_THRESHOLD`, `PII_DISABLE_ENTROPY`, `PII_CONFIDENCE_THRESHOLD`,
   `PII_MIN_SECRET_LENGTH`, `PII_SENSITIVE_KEYS`,
   `PII_SENSITIVE_KEY_PATTERNS`, `PII_CUSTOM_REGEX_LIST`,
   `PII_SAFE_REGEX_LIST`) on the sidecar: a set variable wins over the file,
@@ -221,7 +222,7 @@ How a pull works:
 - Only rules are accepted from the source: `entropy_threshold`,
   `confidence_score`, `min_secret_length`, `sensitive_keys`,
   `sensitive_key_patterns`, `custom_regexes`, `safe_regexes`,
-  `disable_bigram_check`, `adaptive_threshold`, `entity_type_labels` and
+  `disable_entropy`, `disable_bigram_check`, `adaptive_threshold`, `entity_type_labels` and
   `revision`. A `salt` or `fail_policy` in the file is ignored and named in
   the status; `injectionMode`, `logPath`, `resources` and the salt never
   come from outside.

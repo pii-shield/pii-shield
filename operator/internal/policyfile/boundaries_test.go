@@ -47,8 +47,10 @@ func TestParseAcceptsTheSidecarsLimits(t *testing.T) {
 // list of one entry, and a field it leaves unset keeps what the remote file
 // said. Nothing else in the tree states that rule per field.
 func TestMergeLocalFieldWinsAndUnsetKeepsRemote(t *testing.T) {
+	on, off := true, false
 	remote := Document{
 		Revision:             "r9",
+		DisableEntropy:       &on,
 		EntropyThreshold:     4.5,
 		ConfidenceThreshold:  2,
 		MinSecretLength:      12,
@@ -73,6 +75,7 @@ func TestMergeLocalFieldWinsAndUnsetKeepsRemote(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Generation: 4},
 		Spec: piishieldv1alpha1.PiiPolicySpec{
 			EntropyThreshold:     0.5,
+			DisableEntropy:       &off,
 			ConfidenceThreshold:  0.25,
 			MinSecretLength:      1,
 			SensitiveKeys:        []string{"local_key"},
@@ -84,6 +87,9 @@ func TestMergeLocalFieldWinsAndUnsetKeepsRemote(t *testing.T) {
 	got = Merge(remote, local)
 	if got.EntropyThreshold != 0.5 || got.ConfidenceThreshold != 0.25 || got.MinSecretLength != 1 {
 		t.Errorf("local numbers did not win: %v, %v, %d", got.EntropyThreshold, got.ConfidenceThreshold, got.MinSecretLength)
+	}
+	if got.DisableEntropy == nil || *got.DisableEntropy {
+		t.Errorf("local disableEntropy: false did not win: %v", got.DisableEntropy)
 	}
 	if !reflect.DeepEqual(got.SensitiveKeys, []string{"local_key"}) || !reflect.DeepEqual(got.SensitiveKeyPatterns, []string{"^local$"}) {
 		t.Errorf("local keys or patterns did not win: %v, %v", got.SensitiveKeys, got.SensitiveKeyPatterns)

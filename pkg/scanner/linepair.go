@@ -15,16 +15,21 @@ import "strings"
 type PairFollower struct {
 	armed bool
 	col   int // the column where the name key starts
+	key   keyBlock
 }
 
 // Next takes the next line of the stream and reports whether it carries the
-// value of a pair whose name, on an earlier line, is a sensitive key. Such a
+// value of a pair whose name, on an earlier line, is a sensitive key, or, with
+// Config.DisableEntropy, a part of a private key that began above. Such a
 // line goes to ScanAndRedactNamedValue instead of ScanAndRedact.
 func (f *PairFollower) Next(line string) bool {
 	return f.next(cfgState(), line)
 }
 
 func (f *PairFollower) next(st *configState, line string) bool {
+	if st.config.DisableEntropy && f.key.next(line) {
+		return true
+	}
 	col := lineKeyColumn(line)
 	if !f.armed {
 		// Nearly every line of a log leaves here: it does not start with one
@@ -131,8 +136,13 @@ func ScanAndRedactNamedValue(line string) string {
 
 func (st *configState) scanNamedValue(line string) string {
 	col := lineKeyColumn(line)
-	_, val, ok := cutLineKey(line[col:])
+	key, val, ok := cutLineKey(line[col:])
 	val += col
+	if st.config.DisableEntropy && (!ok || !isGenericValueKey(key)) {
+		if start, end := keyBodyInLine(line); start < end {
+			return st.scanKeyBody(line)
+		}
+	}
 	if !ok || isValueReference(line[val:]) {
 		return st.ScanAndRedact(line)
 	}
@@ -144,6 +154,9 @@ func (st *configState) scanNamedValue(line string) string {
 		isInValuePos:        true,
 		valueOfQuotedKey:    line[col] == '"' || line[col] == '\'',
 	})
+	if st.config.DisableEntropy {
+		return st.hideFormats(sb.String())
+	}
 	return sb.String()
 }
 

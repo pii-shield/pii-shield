@@ -21,6 +21,7 @@ func plainTokenConfigs() map[string]Config {
 		"own keys":        with(func(c *Config) { c.SensitiveKeys = []string{"block", "44", "author"} }),
 		"key patterns":    with(func(c *Config) { c.SensitiveKeyPatterns = []string{`^block$`} }),
 		"no bigrams":      with(func(c *Config) { c.DisableBigramCheck = true }),
+		"no entropy":      with(func(c *Config) { c.DisableEntropy = true }),
 		"custom rule": with(func(c *Config) {
 			c.ApplyCustomRegexes([]CustomRegexConfig{{Pattern: `^\d{4}$`, Name: "pin"}})
 		}),

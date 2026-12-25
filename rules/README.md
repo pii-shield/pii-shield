@@ -102,7 +102,8 @@ curl -X POST -H "$H" $B/api/orgs/acme/sets/payments/tokens -d '{"name": "prod-eu
 the sidecar reads from `PII_CONFIG_FILE`: `entropy_threshold`,
 `confidence_score`, `min_secret_length`, `sensitive_keys`,
 `sensitive_key_patterns`, `custom_regexes`, `safe_regexes`,
-`disable_bigram_check`, `adaptive_threshold`, `entity_type_labels`. It is
+`disable_entropy`, `disable_bigram_check`, `adaptive_threshold`,
+`entity_type_labels`. It is
 validated whole with the scanner's own parser (`scanner.ParsePolicyJSON`),
 so a set the server accepts is a set every sidecar accepts; a `salt` or
 `fail_policy` is refused, they are settings of the pod. Versions are

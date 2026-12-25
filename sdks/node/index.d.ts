@@ -7,6 +7,8 @@ export interface PiiShieldConfig {
     minSecretLength?: number;
     /** Key names whose values are always redacted (case-insensitive). Replaces the defaults. */
     sensitiveKeys?: string[];
+    /** Hide by rules only (custom regexes, sensitive keys, known formats), never for looking random. Off by default. */
+    disableEntropy?: boolean;
     /** Disable English bigram analysis (useful for non-English logs). */
     disableBigramCheck?: boolean;
     /** Enable experimental statistical adaptive-threshold mode. */

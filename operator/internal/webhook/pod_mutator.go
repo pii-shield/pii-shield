@@ -480,6 +480,7 @@ func policyVolume(policy *piishieldv1alpha1.PiiPolicy) corev1.Volume {
 var ruleEnvNames = map[string]bool{
 	"PII_CONFIDENCE_THRESHOLD":   true,
 	"PII_ENTROPY_THRESHOLD":      true,
+	"PII_DISABLE_ENTROPY":        true,
 	"PII_MIN_SECRET_LENGTH":      true,
 	"PII_SENSITIVE_KEYS":         true,
 	"PII_SENSITIVE_KEY_PATTERNS": true,
@@ -573,6 +574,9 @@ func scannerEnv(policy *piishieldv1alpha1.PiiPolicy) []corev1.EnvVar {
 	}
 	if spec.EntropyThreshold != 0 {
 		add("PII_ENTROPY_THRESHOLD", strconv.FormatFloat(float64(spec.EntropyThreshold), 'f', -1, 32))
+	}
+	if spec.DisableEntropy != nil {
+		add("PII_DISABLE_ENTROPY", strconv.FormatBool(*spec.DisableEntropy))
 	}
 	if spec.MinSecretLength > 0 {
 		add("PII_MIN_SECRET_LENGTH", strconv.Itoa(spec.MinSecretLength))

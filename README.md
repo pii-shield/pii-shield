@@ -124,6 +124,7 @@ The package reads the same `PII_*` environment variables as the CLI when it load
 See [CONFIGURATION.md](CONFIGURATION.md) for a full list of environment variables, including:
 - `PII_SALT`: Custom HMAC salt (Required for production).
 - `PII_ADAPTIVE_THRESHOLD`: Enable dynamic entropy baselines.
+- `PII_DISABLE_ENTROPY`: Hide by rules only (custom regexes, sensitive keys, known formats), never for looking random.
 - `PII_DISABLE_BIGRAM_CHECK`: Optimize for non-English logs.
 - `PII_CUSTOM_REGEX_LIST`: Custom regex rules for deterministic redaction.
 - `PII_SAFE_REGEX_LIST`: Whitelist regex rules to ignore (matches are returned as-is).

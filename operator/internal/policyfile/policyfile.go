@@ -90,6 +90,7 @@ type Document struct {
 	SensitiveKeyPatterns []string `json:"sensitive_key_patterns,omitempty"`
 	CustomRegexes        []Rule   `json:"custom_regexes,omitempty"`
 	SafeRegexes          []Rule   `json:"safe_regexes,omitempty"`
+	DisableEntropy       *bool    `json:"disable_entropy,omitempty"`
 	DisableBigramCheck   *bool    `json:"disable_bigram_check,omitempty"`
 	AdaptiveThreshold    *bool    `json:"adaptive_threshold,omitempty"`
 	EntityTypeLabels     *bool    `json:"entity_type_labels,omitempty"`
@@ -221,6 +222,9 @@ func Merge(remote Document, policy *piishieldv1alpha1.PiiPolicy) Document {
 	spec := policy.Spec
 	if spec.EntropyThreshold != 0 {
 		doc.EntropyThreshold = shortest(spec.EntropyThreshold)
+	}
+	if spec.DisableEntropy != nil {
+		doc.DisableEntropy = spec.DisableEntropy
 	}
 	if spec.ConfidenceThreshold != 0 {
 		doc.ConfidenceThreshold = shortest(spec.ConfidenceThreshold)

@@ -28,7 +28,7 @@ func TestParseAcceptsRulesAndDropsRuntimeKeys(t *testing.T) {
 		"sensitive_key_patterns": ["^x_"],
 		"custom_regexes": [{"name": "tx", "pattern": "^TX-\\d{5}$"}],
 		"safe_regexes": [{"pattern": "^[a-f0-9]{7}$"}],
-		"disable_bigram_check": true, "entity_type_labels": false
+		"disable_entropy": true, "disable_bigram_check": true, "entity_type_labels": false
 	}`))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -45,7 +45,7 @@ func TestParseAcceptsRulesAndDropsRuntimeKeys(t *testing.T) {
 	if len(doc.CustomRegexes) != 1 || doc.CustomRegexes[0].Name != "tx" || len(doc.SafeRegexes) != 1 {
 		t.Errorf("rules not parsed: %+v", doc)
 	}
-	if doc.DisableBigramCheck == nil || !*doc.DisableBigramCheck || doc.EntityTypeLabels == nil || *doc.EntityTypeLabels {
+	if doc.DisableEntropy == nil || !*doc.DisableEntropy || doc.DisableBigramCheck == nil || !*doc.DisableBigramCheck || doc.EntityTypeLabels == nil || *doc.EntityTypeLabels {
 		t.Errorf("bool switches not parsed: %+v", doc)
 	}
 	if doc.AdaptiveThreshold != nil {

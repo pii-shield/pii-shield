@@ -20,7 +20,7 @@ func TestConfigFromSDKJSON(t *testing.T) {
 	cfg := ConfigFromSDKJSON([]byte(`{
 		"entropy_threshold": 4.2, "salt": "s-1234567890abcdef", "confidence_score": 1.5,
 		"min_secret_length": 9, "sensitive_keys": [" PIN ", "Otp"],
-		"disable_bigram_check": true, "adaptive_threshold": true, "entity_type_labels": true,
+		"disable_entropy": true, "disable_bigram_check": true, "adaptive_threshold": true, "entity_type_labels": true,
 		"custom_regexes": [{"pattern": "^ACCT-\\d+$", "name": "acct"}, {"pattern": "(", "name": "broken"}],
 		"safe_regexes": [{"pattern": "^ok$", "name": "ok"}]
 	}`))
@@ -30,7 +30,7 @@ func TestConfigFromSDKJSON(t *testing.T) {
 	if len(cfg.SensitiveKeys) != 2 || cfg.SensitiveKeys[0] != "pin" || cfg.SensitiveKeys[1] != "otp" {
 		t.Errorf("sensitive keys not normalized: %q", cfg.SensitiveKeys)
 	}
-	if !cfg.DisableBigramCheck || !cfg.AdaptiveThreshold || !cfg.EntityTypeLabels {
+	if !cfg.DisableEntropy || !cfg.DisableBigramCheck || !cfg.AdaptiveThreshold || !cfg.EntityTypeLabels {
 		t.Errorf("bool fields not applied: %+v", cfg)
 	}
 	if len(cfg.CustomRegexes) != 1 || cfg.CustomRegexNames[0] != "acct" || len(cfg.SafeRegexes) != 1 {

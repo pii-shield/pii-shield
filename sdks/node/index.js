@@ -46,6 +46,7 @@ class PiiShield {
         if (config.confidenceScore) cfgObj.confidence_score = config.confidenceScore;
         if (config.minSecretLength) cfgObj.min_secret_length = config.minSecretLength;
         if (config.sensitiveKeys) cfgObj.sensitive_keys = config.sensitiveKeys;
+        if (config.disableEntropy !== undefined) cfgObj.disable_entropy = config.disableEntropy;
         if (config.disableBigramCheck !== undefined) cfgObj.disable_bigram_check = config.disableBigramCheck;
         if (config.adaptiveThreshold !== undefined) cfgObj.adaptive_threshold = config.adaptiveThreshold;
         if (config.entityTypeLabels !== undefined) cfgObj.entity_type_labels = config.entityTypeLabels;

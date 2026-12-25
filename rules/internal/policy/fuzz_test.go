@@ -27,7 +27,7 @@ func FuzzCanonical(f *testing.F) {
 		`{"sensitive_keys": ["b", "a"], "entropy_threshold": 4.20, "custom_regexes": [{"name": "tx", "pattern": "^TX-\\d+$"}]}`,
 		`{"revision":"client-side","min_secret_length":8,"confidence_score":1.50}`,
 		`{"safe_regexes":[{"pattern":"^build-\\d+$"}],"sensitive_key_patterns":["^x-.*-token$"]}`,
-		`{"disable_bigram_check":true,"adaptive_threshold":false,"entity_type_labels":true}`,
+		`{"disable_entropy":true,"disable_bigram_check":true,"adaptive_threshold":false,"entity_type_labels":true}`,
 		`{"salt":"abc"}`,
 		`{"salt":""}`,
 		`{"salt":null,"fail_policy":null}`,
