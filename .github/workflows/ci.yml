@@ -2,7 +2,9 @@ name: PII-Shield CI
 
 on:
   push:
-    branches: [ main, dev ]
+    # A scanner branch gets the whole check, with the benchmarks against main,
+    # before there is a pull request for it.
+    branches: [ main, dev, 'scanner-*' ]
   pull_request:
     branches: [ main, dev ]
 
@@ -143,6 +145,24 @@ jobs:
           exit 1
         fi
 
+  # What the scanner catches and what it breaks: the frozen corpus through the
+  # container image, and the lines it changes in 32,000 lines of public logs
+  # (Loghub), which hold no secrets. The limit is the count of the last change
+  # that lowered it. Lower it with the next one; raise it only on purpose.
+  scanner-quality:
+    name: Scanner Quality
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version-file: 'go.mod'
+    - name: Run the smoke corpus
+      run: scripts/test-smoke.sh
+    - name: Count the changed lines of public logs
+      if: ${{ !cancelled() }}
+      run: go run benchmark/loghub.go -max 4156
+
   # The eBPF audit agent (ebpf/, #96) builds on Linux only. The unit tests
   # need no kernel; the generated Go of bpf2go is compared after a rebuild
   # with the runner's clang (the .o files are not, since clang versions
@@ -221,7 +241,8 @@ jobs:
   # workflow posts it on the pull request. This job keeps a read-only token,
   # so it works the same for pull requests from forks.
   #
-  # On a push there is no base to compare with, so the benchmarks only run.
+  # A push to a scanner branch is compared with main. On any other push there
+  # is no base to compare with, so the benchmarks only run.
   # The job name is kept because the "Protect main" ruleset lists it as a
   # required check.
   benchmark:
@@ -268,6 +289,9 @@ jobs:
         name: bench-report
         path: ${{ runner.temp }}/bench-report/
         retention-days: 7
+    - name: Compare benchmarks with main (push to a scanner branch)
+      if: github.event_name == 'push' && startsWith(github.ref_name, 'scanner-')
+      run: BASE_REF=origin/main scripts/bench-gate.sh
     - name: Run benchmarks (push, no base to compare)
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && !startsWith(github.ref_name, 'scanner-')
       run: go test -run '^$' -bench=. -benchmem ./pkg/scanner

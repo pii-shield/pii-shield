@@ -6,6 +6,7 @@
 //
 //	go run benchmark/loghub.go            # counts per system and per detector
 //	go run benchmark/loghub.go -show 5    # and five changed lines per system
+//	go run benchmark/loghub.go -max 4156  # fail when more lines than that change
 //
 // The samples come from Loghub (https://github.com/logpai/loghub), 2,000 lines
 // each, at a pinned commit. They are downloaded on the first run into a cache
@@ -56,6 +57,7 @@ func main() {
 	}
 	dir := flag.String("dir", filepath.Join(cache, "pii-shield-loghub", commit[:8]), "directory with the samples; missing ones are downloaded")
 	show := flag.Int("show", 0, "print this many changed lines per system")
+	limit := flag.Int("max", -1, "exit with an error when more lines than this change")
 	flag.Parse()
 
 	// The defaults, whatever PII_* variables are set, with a fixed salt so that
@@ -114,6 +116,9 @@ func main() {
 	fmt.Println("changed lines by detector (a line can count for several):")
 	for _, name := range names {
 		fmt.Printf("  %-10s %6d\n", name, detectors[name])
+	}
+	if *limit >= 0 && changed > *limit {
+		log.Fatalf("%d changed lines, the limit is %d", changed, *limit)
 	}
 }
 

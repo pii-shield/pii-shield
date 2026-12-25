@@ -210,5 +210,6 @@ sanitized output lands.
 | eBPF agent tests and kernel smoke | see eBPF audit agent above |
 | Helm lint and runtime wiring | see Helm charts and images above |
 | Performance Check on pull requests | `scripts/bench-gate.sh`, twice: against the PR base and against `benchmark/baseline-ref` |
+| Scanner Quality | `scripts/test-smoke.sh`, then `go run benchmark/loghub.go -max <limit>`, which fails when the scanner changes more lines of the public logs than the limit in `ci.yml` |
 | SDK parity (Node, Python) | see SDKs above |
 | Deployment matrix, nightly | `scripts/test-deployments.sh <group>` |
