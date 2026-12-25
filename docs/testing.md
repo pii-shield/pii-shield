@@ -89,6 +89,7 @@ go test -bench=. -benchmem ./pkg/scanner                               # microbe
 scripts/bench-gate.sh                                                  # this branch against origin/main, the PR gate
 BASE_REF="$(cat benchmark/baseline-ref)" THRESHOLD_PCT=15 WARN_PCT=8 scripts/bench-gate.sh   # against the accepted baseline
 BASE_REF=origin/main RUNS=7 LINES=500000 benchmark/run_benchmarks.sh   # end-to-end CLI throughput, old and new binaries interleaved
+scripts/cli-speed.sh origin/main HEAD                                  # the CLI on public logs, with 1, 2 and 4 workers
 go run benchmark/loghub.go                                             # lines changed in 32,000 lines of public logs
 ```
 

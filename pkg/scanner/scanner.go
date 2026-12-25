@@ -88,7 +88,7 @@ var (
 	// CJK and full-width brackets are checked in isSepRune.
 	sepTable [utf8.RuneSelf]bool
 	// innerByte marks the ASCII bytes that scanSegmentFrom steps over.
-	innerByte [utf8.RuneSelf]bool
+	innerByte [256]bool
 
 	bufferPool = sync.Pool{
 		New: func() interface{} {
@@ -127,22 +127,11 @@ var (
 	maxTokenRecursionDepth = 32
 )
 
-var luhnPool *sync.Pool
-
 func init() {
 	// defaults. UpdateConfig builds every piece of derived state (sensitive key
 	// regex, HMAC pool), so the CLI/env, Go API, and WASM/SDK entrypoints all go
 	// through one path and stay in parity.
 	UpdateConfig(loadConfig())
-
-	// Initialize Luhn Pool (slice of ints)
-	luhnPool = &sync.Pool{
-		New: func() interface{} {
-			// Start with capacity 32 (common for shorter lines), it will grow if needed
-			s := make([]int, 0, 32)
-			return &s
-		},
-	}
 
 	for i := 1; i < 256; i++ {
 		logTable[i] = math.Log2(float64(i))
@@ -151,7 +140,7 @@ func init() {
 	for _, c := range []byte(" \t,;[]{}()<>") {
 		sepTable[c] = true
 	}
-	for c := range innerByte {
+	for c := range sepTable {
 		innerByte[c] = !sepTable[c]
 	}
 	// The bytes that scanSegmentFrom looks at outside quotes besides these.
@@ -752,6 +741,12 @@ const sentenceWordMinBigramAvg = -6.2
 // Scanner instance's bigram/entropy config is honored instead of silently
 // falling back to the package-level default.
 func (st *configState) calculateComplexity(token string) float64 {
+	return st.classComplexity(token, classOf(token))
+}
+
+// classComplexity is calculateComplexity for a caller that has the class of
+// token already.
+func (st *configState) classComplexity(token string, class tokenClass) float64 {
 	// A compound of word-shaped parts (gpt-4o-mini, search.max_results,
 	// sentence-transformers/all-MiniLM-L6-v2) is scored as its most complex
 	// part. Scored whole it looked random for three reasons that say nothing
@@ -760,15 +755,14 @@ func (st *configState) calculateComplexity(token string) float64 {
 	// or a digit is an unknown bigram, which pulls an English compound out of
 	// the English band. A secret is a random run, and a random run fails the
 	// part shape or scores high on its own, so it is still caught.
-	set := byteSetOf(token)
-	if !set.has(compoundBytes) || !st.isWordCompound(token) {
+	if !class.has(hasJoint) || !st.isWordCompound(token) {
 		// A letters-only camelCase name with no separator at all
 		// (SecurityCtrlr, an OCPP 2.0.1 component) is scored word by word too:
 		// scored as one run, an abbreviated word (Ctrlr) breaks the English
 		// pairs and lifts the name over the threshold. A token with / or -
 		// stays one run (see partComplexity).
-		if set.has(digitBytes) && st.isCamelDigitCompound(token) ||
-			!set.has(compoundBytes) && st.isCamelWordCompound(token) {
+		if class.has(hasDigit) && st.isCamelDigitCompound(token) ||
+			!class.has(hasJoint) && st.isCamelWordCompound(token) {
 			return st.camelPartsComplexity(token)
 		}
 		return st.calculateRawComplexity(token)
@@ -916,6 +910,9 @@ func nextCamelPart(token string, i int) (string, int) {
 // calculateRawComplexity scores token as one run of characters: Shannon
 // entropy plus the character-class bonus plus the bigram adjustment.
 func (st *configState) calculateRawComplexity(token string) float64 {
+	if score, ok := st.asciiComplexity(token); ok {
+		return score
+	}
 	if len(token) == 0 {
 		return 0
 	}
@@ -1369,16 +1366,20 @@ func isASCIIString(s string) bool {
 // the two forms cannot be mixed up: the string(buf[:n]) in their
 // comparison and map index does not allocate.
 type loweredToken struct {
-	src  string
-	buf  [64]byte
-	n    int    // bytes of buf in use when ascii
-	heap string // the strings.ToLower copy when !ascii
+	src string
+	buf [64]byte
+	n   int    // bytes of buf in use when ascii
+	low string // the lowered token when it is not in buf: src or a copy
 	// ascii is true when buf holds the lowered token.
 	ascii bool
 }
 
 func newLoweredToken(src string) loweredToken {
 	t := loweredToken{src: src}
+	if class := classOf(src); !class.has(hasUpper | hasWide) {
+		t.ascii, t.low = true, src // lowered as it is
+		return t
+	}
 	if len(src) <= len(t.buf) && !hasNonASCII(src) {
 		t.ascii = true
 		for i := 0; i < len(src); i++ {
@@ -1387,24 +1388,24 @@ func newLoweredToken(src string) loweredToken {
 		t.n = len(src)
 		return t
 	}
-	t.heap = strings.ToLower(src)
+	t.low = strings.ToLower(src)
 	return t
 }
 
 // is reports whether the lowered token is lit.
 func (t *loweredToken) is(lit string) bool {
-	if t.ascii {
-		return string(t.buf[:t.n]) == lit
+	if t.low != "" {
+		return t.low == lit
 	}
-	return t.heap == lit
+	return string(t.buf[:t.n]) == lit
 }
 
 // in reports whether the lowered token is in the word set.
 func (t *loweredToken) in(words map[string]bool) bool {
-	if t.ascii {
-		return words[string(t.buf[:t.n])]
+	if t.low != "" {
+		return words[t.low]
 	}
-	return words[t.heap]
+	return words[string(t.buf[:t.n])]
 }
 
 // forBigrams is the string calculateBigramAdjustment scores: the token as it
@@ -1414,7 +1415,7 @@ func (t *loweredToken) forBigrams() string {
 	if t.ascii {
 		return t.src
 	}
-	return t.heap
+	return t.low
 }
 
 // valueLiterals are the JSON and Python literals (true, false, null, none)
@@ -1756,9 +1757,17 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 	i := 0
 	for i < n {
 		// Most bytes neither end a token nor start anything.
-		if c := segment[i]; c < utf8.RuneSelf && (!inQuote && innerByte[c] || inQuote && c != '\\' && rune(c) != quoteChar) {
-			i++
-			continue
+		if !inQuote {
+			for i < n && innerByte[segment[i]] {
+				i++
+			}
+		} else {
+			for i < n && segment[i] < utf8.RuneSelf && segment[i] != '\\' && rune(segment[i]) != quoteChar {
+				i++
+			}
+		}
+		if i == n {
+			break
 		}
 		r, width := utf8.DecodeRuneInString(segment[i:])
 		if r == utf8.RuneError {
@@ -2012,6 +2021,13 @@ func isBareAssignment(tok string) bool {
 // autoQuote says the value belongs to a quoted key, so a hidden bare number
 // or literal is written in quotes to keep the JSON valid; see processAndAppend.
 func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, contextSensitive bool, isValuePos bool, autoQuote bool, overrideSensitivity bool, sb *strings.Builder, depth int) (isKey bool) {
+	return st.processTokenClass(rawToken, nestedClassOf(rawToken), forcedSensitive, contextSensitive, isValuePos, autoQuote, overrideSensitivity, sb, depth)
+}
+
+// processTokenClass is processTokenLogic for a caller that has the class of
+// rawToken already. The class of a token with structure may be anyClass (see
+// nestedClassOf): below the first check it may only be used to skip a check.
+func (st *configState) processTokenClass(rawToken string, class tokenClass, forcedSensitive bool, contextSensitive bool, isValuePos bool, autoQuote bool, overrideSensitivity bool, sb *strings.Builder, depth int) (isKey bool) {
 	// Recursion bound: past the limit, score the remainder as one opaque
 	// token instead of descending further (see maxTokenRecursionDepth).
 	if depth > maxTokenRecursionDepth {
@@ -2020,12 +2036,12 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	}
 
 	// Most tokens hold nothing that the steps below take apart.
-	if !structureBytes.in(rawToken) {
+	if !class.has(hasStructure | hasWide) {
 		if !isValuePos && (st.isSensitiveKey(rawToken) || overrideSensitivity) {
 			sb.WriteString(rawToken)
 			return true
 		}
-		st.processSingleToken(rawToken, rawToken, forcedSensitive, contextSensitive, autoQuote, sb)
+		st.processClassifiedToken(rawToken, rawToken, class, forcedSensitive, contextSensitive, autoQuote, sb)
 		return false
 	}
 
@@ -2048,7 +2064,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// A value that reached here with a marker glued to more text, such as
 	// [HIDDEN:abc123]( inside a quoted pair, goes back through the tokenizer,
 	// which splits the marker off.
-	if strings.Contains(rawToken, "[HIDDEN") {
+	if class.has(hasBracket) && strings.Contains(rawToken, "[HIDDEN") {
 		// A URL whose password is a marker from an earlier pass (see the
 		// same guard in scanSegment) goes to the URL handling, which keeps
 		// the marker.
@@ -2132,7 +2148,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// further down, as before.
 	// Both checks need a quote first, an '=' and a '&' or a line break, which
 	// most tokens do not have; the cheap tests come first.
-	if !forcedSensitive && len(rawToken) > 0 && (rawToken[0] == '"' || rawToken[0] == '\'') && strings.IndexByte(rawToken, '=') >= 0 && strings.ContainsAny(rawToken, "&\\\n") {
+	if !forcedSensitive && class.has(hasEqual) && len(rawToken) > 0 && (rawToken[0] == '"' || rawToken[0] == '\'') && strings.ContainsAny(rawToken, "&\\\n") {
 		if isBalancedQuoted(rawToken) {
 			if inner := rawToken[1 : len(rawToken)-1]; strings.IndexByte(inner, rawToken[0]) < 0 && hasChainBoundary(inner) {
 				sb.WriteByte(rawToken[0])
@@ -2161,7 +2177,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// and password="Kaffee1977?" went to the URL handling, which found no
 	// parameter and wrote them out whole, while password=Kaffee1977 was
 	// hidden.
-	if strings.Contains(rawToken, "://") || hasQueryShape(rawToken) {
+	if class.has(hasColon) && strings.Contains(rawToken, "://") || class.has(hasQuestion) && hasQueryShape(rawToken) {
 		// A quoted phrase with a URL in it ("curl -H 'Authorization: Bearer
 		// <key>' https://api/x" as a JSON value, msg="fetched https://... with
 		// <key>") is text, not a URL: a URL has no spaces. It went to the URL
@@ -2198,7 +2214,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 		return false
 	}
 
-	if hasTelegramShape(rawToken) {
+	if class.has(hasColon) && hasTelegramShape(rawToken) {
 		// A Telegram bot token is the one signature with a colon in it. It is
 		// hidden whole before processColonPair can cut it into an id and a
 		// tail that no rule matches on its own. Every other signature reaches
@@ -2224,7 +2240,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// the default time format of pino, winston and most JSON loggers. A value
 	// under a sensitive key is hidden whole before this point, and a token that
 	// only starts with a timestamp still goes through the splitters.
-	if !forcedSensitive && isISO8601Timestamp(trimQuotes(rawToken)) {
+	if !forcedSensitive && class.has(hasColon) && isISO8601Timestamp(trimQuotes(rawToken)) {
 		sb.WriteString(rawToken)
 		return false
 	}
@@ -2239,7 +2255,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// it is and the message is read as it would be on its own, so a key the
 	// message starts with ("INFO:auth:Password: x", "DEBUG:root:password
 	// hunter2") still forces its value and a plain word does not.
-	if !forcedSensitive {
+	if !forcedSensitive && class.has(hasColon) {
 		if end := pythonLogPrefixEnd(rawToken); end > 0 {
 			sb.WriteString(rawToken[:end])
 			if end == len(rawToken) {
@@ -2283,9 +2299,10 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	}
 
 	// 1. Check for Key=Value (e.g. key=value)
-	isKey, handled := st.processEqualPair(rawToken, forcedSensitive, overrideSensitivity, sb, depth)
-	if handled {
-		return isKey
+	if class.has(hasEqual) {
+		if isKey, handled := st.processEqualPair(rawToken, forcedSensitive, overrideSensitivity, sb, depth); handled {
+			return isKey
+		}
 	}
 
 	// 2. Check for Key:Value (e.g. "key": "value" or "key":value)
@@ -2295,7 +2312,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	// one took the key into the marker with it. Split on it the way the
 	// ASCII colon splits, when the token has no ASCII separator of its own.
 	// The lead byte is checked first: this runs on every token.
-	if i := strings.IndexByte(rawToken, fullWidthColon[0]); i > 0 && strings.HasPrefix(rawToken[i:], fullWidthColon) && !strings.ContainsAny(rawToken, ":=\"'") {
+	if i := strings.IndexByte(rawToken, fullWidthColon[0]); class.has(hasWide) && i > 0 && strings.HasPrefix(rawToken[i:], fullWidthColon) && !strings.ContainsAny(rawToken, ":=\"'") {
 		key, val := rawToken[:i], rawToken[i+len(fullWidthColon):]
 		keySensitive := st.isSensitiveKey(key) || overrideSensitivity
 		st.writeKeyHalf(key, sb)
@@ -2305,9 +2322,10 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 		}
 		return st.processTokenLogic(val, keySensitive, false, true, false, false, sb, depth+1)
 	}
-	isKey, handled = st.processColonPair(rawToken, overrideSensitivity, sb, depth)
-	if handled {
-		return isKey
+	if class.has(hasColon) {
+		if isKey, handled := st.processColonPair(rawToken, overrideSensitivity, sb, depth); handled {
+			return isKey
+		}
 	}
 
 	// 3. Single Token parsing (Value or Key)
@@ -2714,6 +2732,12 @@ func (st *configState) customRuleName(content string) (string, bool) {
 }
 
 func (st *configState) processSingleToken(content, original string, forcedSensitive bool, contextSensitive bool, autoQuote bool, sb *strings.Builder) {
+	st.processClassifiedToken(content, original, classOf(content), forcedSensitive, contextSensitive, autoQuote, sb)
+}
+
+// processClassifiedToken is processSingleToken for a caller that has the class
+// of content already.
+func (st *configState) processClassifiedToken(content, original string, class tokenClass, forcedSensitive bool, contextSensitive bool, autoQuote bool, sb *strings.Builder) {
 	// -1. Check Idempotency (Already Redacted). An empty value holds nothing
 	// to hide: forced under a sensitive key (password=, token=&, "secret":"")
 	// it used to become a marker, the hash of "", and a second scan of
@@ -2733,7 +2757,7 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	}
 
 	// 0. Safety Whitelists (Static - Fastest)
-	if !forcedSensitive && isSafe(content) {
+	if !forcedSensitive && isSafeClass(content, class) {
 		sb.WriteString(original)
 		return
 	}
@@ -2903,7 +2927,7 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	}
 
 	// 4. Complexity Score
-	score := st.calculateComplexity(content)
+	score := st.classComplexity(content, class)
 	// A word that closes a sentence (Tuesday. Friday! Thursday?) is scored
 	// without the punctuation. Nothing but the verdict changes: a word that
 	// is hidden anyway keeps the punctuation inside the marker, as before.
@@ -4100,10 +4124,12 @@ func (st *configState) isSafeRegexWhitelisted(content string) bool {
 	return false
 }
 
-func isSafe(token string) bool {
+func isSafe(token string) bool { return isSafeClass(token, classOf(token)) }
+
+func isSafeClass(token string, class tokenClass) bool {
 	// Note: URL check moved up to processTokenLogic to handle masking.
 
-	if !safeShapeBytes.in(token) {
+	if !class.has(hasShape) {
 		return isTimestamp(token) || isGitHash(token) || isMongoObjectID(token) || isSSHKey(token)
 	}
 
@@ -4114,7 +4140,7 @@ func isSafe(token string) bool {
 
 	// Usage of Helper Functions to reduce complexity
 	// Note: isUUID is checked via Hybrid Validation, so it's not here
-	if isIPv6(token) || isTimestamp(token) || isImage(token) {
+	if class.has(hasColon) && isIPv6(token) || isTimestamp(token) || isImage(token) {
 		return true
 	}
 
@@ -4289,6 +4315,9 @@ func isISO8601Timestamp(s string) bool {
 func isImage(token string) bool {
 	// common docker registries or image formats
 	// e.g. docker.io/..., library/..., gcr.io/...
+	if !strings.Contains(token, ".io") {
+		return false
+	}
 	if strings.Contains(token, "docker.io") || strings.Contains(token, "gcr.io") || strings.Contains(token, "quay.io") {
 		return true
 	}
@@ -4578,100 +4607,53 @@ type Range struct {
 }
 
 func FindLuhnSequences(line string) []Range {
-	// Optimization: Early exit if no digits (Avoids allocating slices)
-	if !strings.ContainsAny(line, "0123456789") {
-		return nil
-	}
-	// Note: The above optimization covers ASCII digits (most common for Credit Cards).
-	// If we support non-ASCII digits (e.g. Arabic-Indic), we'd need unicode check,
-	// but strings.IndexFunc(line, unicode.IsDigit) is slower.
-	// Given standard usage, checking ASCII digits is a massive win for 99% of logs.
-
 	var ranges []Range
-	n := len(line)
-	if n < 13 {
-		return ranges
-	}
-
-	// Optimization: Use sync.Pool for digitIndices to avoid allocation per line
-	digitIndicesPtr := luhnPool.Get().(*[]int)
-	defer luhnPool.Put(digitIndicesPtr)
-
-	// Reset slice length to 0, keep capacity
-	digitIndices := (*digitIndicesPtr)[:0]
-
-	// Collect ASCII digits only: the validation below (validLuhnFromIndices,
-	// countDistinctDigits) does byte math (line[idx]-'0'), so collecting
-	// non-ASCII digits via unicode.IsDigit would feed it rune start offsets
-	// of multibyte characters — garbage arithmetic on continuation bytes.
-	for i := 0; i < len(line); i++ {
-		if line[i] >= '0' && line[i] <= '9' {
-			digitIndices = append(digitIndices, i)
+	for from := 0; ; {
+		first, last, ok := nextCardRun(line, from)
+		if !ok {
+			return mergeRanges(ranges)
 		}
-	}
-
-	// Update the pointer in the pool (in case append grew the slice reallocating underlying array)
-	*digitIndicesPtr = digitIndices
-
-	numDigits := len(digitIndices)
-	if numDigits < 13 {
-		return ranges
-	}
-
-	// runEnd is one past the last digit connected to digitIndices[i] (each
-	// pair at most one space or dash apart). A window can only be as long as
-	// its run, so the lengths are capped by it instead of walking the same
-	// prefix again for every window length and every start: with seven
-	// lengths per start that walk was 6-9% of scan time (campaign item O9).
-	// Connectivity is a property of neighbouring digits, so runEnd never
-	// moves back as i advances and the whole scan is one pass.
-	runEnd := 0
-	for i := 0; i <= numDigits-13; i++ {
-		if runEnd < i+1 {
-			runEnd = i + 1
-		}
-		for runEnd < numDigits && digitsConnected(line, digitIndices[runEnd-1], digitIndices[runEnd]) {
-			runEnd++
-		}
-		maxLen := 19
-		if i+maxLen > numDigits {
-			maxLen = numDigits - i
-		}
-		if runEnd-i < maxLen {
-			maxLen = runEnd - i
-		}
-
-		for L := 13; L <= maxLen; L++ {
-			startIdx := digitIndices[i]
-			endIdx := digitIndices[i+L-1] + 1
-
-			// Boundary Check
-			if !isValidBoundary(line, startIdx, endIdx) {
+		for start := first; start <= last; start++ {
+			// The first digit of every issuer prefix (see bin.go) is 2 to 6, and
+			// after a letter or a digit no length passes isValidBoundary.
+			if line[start] < '2' || line[start] > '6' ||
+				start > 0 && (isASCIIDigit(line[start-1]) || isASCIILetter(line[start-1])) {
 				continue
 			}
-
-			// Guard against degenerate all-same-digit padding (e.g. "0000000000000000",
-			// which is Luhn-valid by construction). Real card numbers, including common
-			// test cards like Visa's 4111111111111111, can have as few as 2 distinct
-			// digits, so the threshold must stay at 2, not higher.
-			if countDistinctDigits(line, digitIndices[i:i+L]) < 2 {
-				continue
+			// ASCII digits only: the checks below do byte math (line[idx]-'0'),
+			// and a digit of another script would feed them the bytes of a
+			// multibyte character.
+			var window [maxCardDigits]int
+			window[0] = start
+			n := 1
+			for next := nextConnectedDigit(line, start); next > 0 && n < maxCardDigits; next = nextConnectedDigit(line, next) {
+				window[n] = next
+				n++
 			}
-
-			// A checksum alone accepts one random digit string in ten; require
-			// an issuer prefix and a length that issuer uses (F7, see bin.go).
-			// Checked before the Luhn sum because it is cheaper and rejects
-			// most candidates.
-			if !matchesCardBIN(line, digitIndices[i:i+L]) {
-				continue
-			}
-
-			if validLuhnFromIndices(line, digitIndices[i:i+L]) {
-				ranges = append(ranges, Range{Start: startIdx, End: endIdx})
+			for l := minCardDigits; l <= n; l++ {
+				if isCardNumber(line, window[:l]) {
+					ranges = append(ranges, Range{Start: start, End: window[l-1] + 1})
+				}
 			}
 		}
+		from = last + 1
 	}
-	return mergeRanges(ranges)
+}
+
+// isCardNumber reports whether the digits at indices are a card number. The
+// cheap checks come first, and each one rejects most candidates.
+func isCardNumber(line string, indices []int) bool {
+	// A checksum alone accepts one random digit string in ten; require an
+	// issuer prefix and a length that issuer uses (F7, see bin.go).
+	return matchesCardBIN(line, indices) &&
+		isValidBoundary(line, indices[0], indices[len(indices)-1]+1) &&
+		// Guard against degenerate all-same-digit padding (e.g.
+		// "0000000000000000", which is Luhn-valid by construction). Real card
+		// numbers, including common test cards like Visa's 4111111111111111,
+		// can have as few as 2 distinct digits, so the threshold must stay at
+		// 2, not higher.
+		countDistinctDigits(line, indices) >= 2 &&
+		validLuhnFromIndices(line, indices)
 }
 
 func countDistinctDigits(line string, indices []int) int {
@@ -5056,6 +5038,11 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		return
 	}
 
+	// What the token is made of decides which of the checks below can say yes.
+	// trimmed and cleanToken are parts of it, so what it lacks they lack too.
+	class := classOf(token)
+	pairLike := class.has(hasEqual | hasQuote)
+
 	// 0. Pre-analysis for Generic Key State (before token is consumed/redacted)
 	trimmed := strings.TrimSpace(token)
 	cleanToken := trimmed
@@ -5076,7 +5063,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	// the scheme word and force the credential, as after "Authorization:
 	// Basic".
 	// The last letter is checked first, as this runs on every token.
-	if n := len(trimmed); n > 0 && (trimmed[n-1]|0x20 == 'c' || trimmed[n-1]|0x20 == 'r') {
+	if n := len(trimmed); class.has(hasEqual) && n > 0 && (trimmed[n-1]|0x20 == 'c' || trimmed[n-1]|0x20 == 'r') {
 		if k, v, ok := strings.Cut(trimmed, "="); ok && k != "" &&
 			(strings.EqualFold(v, "basic") || strings.EqualFold(v, "bearer")) && st.isSensitiveKey(trimQuotes(k)) {
 			sb.WriteString(token)
@@ -5284,7 +5271,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			state.nextValueIsSensitive = false
 		}
 	}
-	state.twoWordKey = st.isTwoWordKey(prevClean, trimmed)
+	state.twoWordKey = class.has(hasK) && st.isTwoWordKey(prevClean, trimmed)
 	if state.twoWordKey && strings.IndexAny(trimmed, ":=") < len(trimmed)-1 && strings.ContainsAny(trimmed, ":=") {
 		override = true // license key=winter
 	}
@@ -5303,9 +5290,9 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	var isKey bool
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
-	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
+	} else if (pairLike || state.pendingHashKey) && st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
 		state.pendingAfterCopula && st.isReference(cleanToken) && !st.matchesCustomRule(cleanToken) ||
-		!forced && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
+		!forced && len(trimmed) >= 16 && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
 			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)
 	} else {
@@ -5321,7 +5308,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		if contextSensitive && state.bracketAfterContext && st.readsAsWords(cleanToken) {
 			contextSensitive = false
 		}
-		isKey = st.processTokenLogic(token, forced, contextSensitive, state.isInValuePos || schemeCredential, state.isInValuePos && state.valueOfQuotedKey, override, sb, depth)
+		isKey = st.processTokenClass(token, class, forced, contextSensitive, state.isInValuePos || schemeCredential, state.isInValuePos && state.valueOfQuotedKey, override, sb, depth)
 	}
 	state.bracketAfterContext = false
 	// sb is updated inside processTokenLogic
@@ -5374,15 +5361,17 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		// Compact JSON ({"key":"password"}) and logfmt (key=password) carry
 		// the generic pair in one token, so the two-token path above never
 		// sees it. Same rule: the next pair's value is sensitive.
-		k, v, ok := splitCompactPair(trimmed)
-		if !ok {
-			k, v, ok = strings.Cut(trimmed, "=")
-			k, v = trimQuotes(k), trimQuotes(v)
-		}
-		if ok && v != "" {
-			lk := strings.ToLower(k)
-			if (lk == "key" || lk == "name" || lk == "setting") && st.isSensitiveKey(v) {
-				state.nextValueIsSensitive = true
+		if pairLike {
+			k, v, ok := splitCompactPair(trimmed)
+			if !ok {
+				k, v, ok = strings.Cut(trimmed, "=")
+				k, v = trimQuotes(k), trimQuotes(v)
+			}
+			if ok && v != "" {
+				lk := strings.ToLower(k)
+				if (lk == "key" || lk == "name" || lk == "setting") && st.isSensitiveKey(v) {
+					state.nextValueIsSensitive = true
+				}
 			}
 		}
 	}
@@ -5399,7 +5388,12 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	state.pendingAfterCopula = afterCopula
 	state.prevStrongSecretWord = isKey && lower.in(strongSecretWords)
 
-	if k, isPair := pairKey(trimmed); isPair && (strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "=")) {
+	endsPair := strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "=")
+	k, isPair := "", false
+	if endsPair {
+		k, isPair = pairKey(trimmed)
+	}
+	if isPair {
 		state.pendingHashKey = isHashKeyName(k) && !st.isSensitiveKey(k)
 		state.pendingPairKey = k
 		state.pendingSessionKey = isSessionKey(k)
@@ -5421,7 +5415,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 
 	// Fix: Detect separators attached to end of token (e.g. "key":)
 	// This ensures the NEXT token is treated as a value.
-	hasSuffixSep := strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "=") || strings.HasSuffix(trimmed, fullWidthColon)
+	hasSuffixSep := endsPair || class.has(hasWide) && strings.HasSuffix(trimmed, fullWidthColon)
 
 	if trimmed == ":" || trimmed == "=" {
 		state.isInValuePos = true

@@ -31,7 +31,7 @@ func TestLoweredTokenMatchesToLower(t *testing.T) {
 		}
 	}
 	if lt := newLoweredToken("Key"); !lt.is("key") || !lt.in(words) {
-		t.Errorf("heap path lost the Kelvin-sign key: %q", lt.heap)
+		t.Errorf("the lowered copy lost the Kelvin-sign key: %q", lt.low)
 	}
 }
 
