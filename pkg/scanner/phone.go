@@ -375,7 +375,7 @@ func digitGroup(line string, j, k int) bool {
 // the end index, or 0, and the label of the marker.
 func matchKeyedNumber(line string, i int) (end int, label string) {
 	key := phoneKeyBefore(line, i)
-	if key == "" {
+	if !endsLikeNumberKey(key) {
 		return 0, ""
 	}
 	var words [maxKeyWords]string

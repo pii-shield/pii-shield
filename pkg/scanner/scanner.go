@@ -4578,18 +4578,8 @@ type Range struct {
 }
 
 func FindLuhnSequences(line string) []Range {
-	// Optimization: Early exit if no digits (Avoids allocating slices)
-	if !strings.ContainsAny(line, "0123456789") {
-		return nil
-	}
-	// Note: The above optimization covers ASCII digits (most common for Credit Cards).
-	// If we support non-ASCII digits (e.g. Arabic-Indic), we'd need unicode check,
-	// but strings.IndexFunc(line, unicode.IsDigit) is slower.
-	// Given standard usage, checking ASCII digits is a massive win for 99% of logs.
-
 	var ranges []Range
-	n := len(line)
-	if n < 13 {
+	if !hasCardRun(line) {
 		return ranges
 	}
 
@@ -4614,9 +4604,6 @@ func FindLuhnSequences(line string) []Range {
 	*digitIndicesPtr = digitIndices
 
 	numDigits := len(digitIndices)
-	if numDigits < 13 {
-		return ranges
-	}
 
 	// runEnd is one past the last digit connected to digitIndices[i] (each
 	// pair at most one space or dash apart). A window can only be as long as
