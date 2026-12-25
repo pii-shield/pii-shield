@@ -102,6 +102,8 @@ func FuzzScanText(f *testing.F) {
 	f.Add("\n\n\n")
 	f.Add("a\rb\nc\r\r\nd")
 	f.Add("card 4539148803436467\n4539148803436467")
+	f.Add("- name: DB_PASSWORD\n  value: winter\n")
+	f.Add("{\"name\": \"token\",\n \"\xff_value\": \"winter\"}")
 	for _, s := range malformedLogSeeds {
 		f.Add(s + "\n" + s)
 	}
@@ -120,16 +122,22 @@ func FuzzScanText(f *testing.F) {
 		}
 
 		// A line scanned as part of a text is scanned alone: the result must
-		// not depend on its neighbours. A "\r" that ends a line belongs to
+		// not depend on its neighbours, except for the value of a pair whose
+		// name stands on a line above. A "\r" that ends a line belongs to
 		// the line ending and is put back after the scan.
 		inLines := strings.Split(input, "\n")
 		outLines := strings.Split(output, "\n")
+		var pairs PairFollower
 		for i := range min(len(inLines), len(outLines)) {
 			line, ending := inLines[i], ""
 			if bare, ok := strings.CutSuffix(line, "\r"); ok {
 				line, ending = bare, "\r"
 			}
-			if want := ScanAndRedact(line) + ending; outLines[i] != want {
+			scan := ScanAndRedact
+			if pairs.Next(line) {
+				scan = ScanAndRedactNamedValue
+			}
+			if want := scan(line) + ending; outLines[i] != want {
 				t.Errorf("line %d differs from the same line scanned alone.\nLine:  %q\nText:  %q\nAlone: %q", i, line, outLines[i], want)
 			}
 		}

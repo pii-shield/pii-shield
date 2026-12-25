@@ -1534,6 +1534,7 @@ func (st *configState) ScanAndRedactText(text string) string {
 	}
 	var sb strings.Builder
 	sb.Grow(len(text) + 100)
+	var pairs PairFollower
 	for len(text) > 0 {
 		line, ending := text, ""
 		if i := strings.IndexByte(text, '\n'); i >= 0 {
@@ -1544,7 +1545,11 @@ func (st *configState) ScanAndRedactText(text string) string {
 		if strings.HasSuffix(line, "\r") {
 			line, ending = line[:len(line)-1], "\r"+ending
 		}
-		sb.WriteString(st.ScanAndRedact(line))
+		if pairs.next(st, line) {
+			sb.WriteString(st.scanNamedValue(line))
+		} else {
+			sb.WriteString(st.ScanAndRedact(line))
+		}
 		sb.WriteString(ending)
 	}
 	return sb.String()
@@ -1607,7 +1612,13 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 
 	// JSON lines are handled by the tokenizer itself (quotes, braces, colon
 	// pairs) — deliberately no encoding/json parse here; see compact_json_test.go.
+	st.scanCarved(logLine, sb, depth, segmentState{})
+}
 
+// scanCarved carves the cards, phones and identity numbers out of a line and
+// scans what is left. state is where the first piece starts: empty at the
+// start of a line, or the value slot of a sensitive key (see scanNamedValue).
+func (st *configState) scanCarved(logLine string, sb *strings.Builder, depth int, state segmentState) {
 	luhnRanges := dropPublicIDs(logLine, FindLuhnSequences(logLine))
 
 	// Hybrid Validation: Reduce false positive Luhn matches if confidence threshold is strictly elevated
@@ -1647,8 +1658,9 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 		}
 		if start > chunkStart {
 			safeSegment := logLine[chunkStart:start]
-			inQuote, quoteChar = st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar)
+			inQuote, quoteChar = st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar, state)
 		}
+		state = segmentState{}
 
 		secret := logLine[cv.Start:cv.End]
 		if quote != 0 {
@@ -1675,7 +1687,7 @@ func (st *configState) scanLine(logLine string, sb *strings.Builder, depth int) 
 
 	if chunkStart < len(logLine) {
 		safeSegment := logLine[chunkStart:]
-		st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar)
+		st.scanSegmentFrom(safeSegment, sb, depth, inQuote, quoteChar, state)
 	}
 }
 
@@ -1726,7 +1738,7 @@ func mergeCarves(cards []Range, nums []shapedNumber) []carve {
 // scanSegment implements a Context-Aware & Quote-Aware Tokenizer.
 // It handles: escaped quotes, spaces, and sensitive key tracking.
 func (st *configState) scanSegment(segment string, sb *strings.Builder, depth int) {
-	st.scanSegmentFrom(segment, sb, depth, false, 0)
+	st.scanSegmentFrom(segment, sb, depth, false, 0, segmentState{})
 }
 
 // scanSegmentFrom is scanSegment starting inside a quoted string when inQuote
@@ -1735,12 +1747,10 @@ func (st *configState) scanSegment(segment string, sb *strings.Builder, depth in
 // carves out; scanning the pieces with a fresh quote state each inverted the
 // quoting of everything after a number inside a quoted request line, and the
 // User-Agent that followed was hidden as a "quoted" value.
-func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, depth int, inQuote bool, quoteChar rune) (bool, rune) {
+func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, depth int, inQuote bool, quoteChar rune, state segmentState) (bool, rune) {
 	n := len(segment)
 	start := 0
 	seenInvalid := false // Track invalid UTF-8 sequence
-
-	state := segmentState{}
 
 	// Manual Byte Loop for precise control and skipping
 	i := 0

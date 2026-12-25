@@ -66,7 +66,7 @@ func parseWorkers(raw string) (int, bool) {
 // lineBatch is a run of consecutive input lines and, once a worker is done
 // with it, the bytes to write for them.
 type lineBatch struct {
-	lines []string
+	lines []inputLine
 	size  int    // bytes in lines
 	out   []byte // sanitized lines, each with its newline
 	flush bool   // a stream marker is inside: push dst out after writing
@@ -129,22 +129,22 @@ func newParallelSanitizer(dst io.Writer, workers int, metricsEnabled bool, failP
 }
 
 // submit queues one input line.
-func (p *parallelSanitizer) submit(text string) {
+func (p *parallelSanitizer) submit(in inputLine) {
 	p.mu.Lock()
 	if p.closed {
 		// The process is shutting down. Wait for the queued lines, then
 		// sanitize this one in place, so it is still written after them.
 		p.mu.Unlock()
 		<-p.writerDone
-		processLine(text, p.metricsEnabled, p.failPolicy, p.dst)
+		processInput(in, p.metricsEnabled, p.failPolicy, p.dst)
 		return
 	}
 	if p.cur == nil {
 		p.cur = p.pool.Get().(*lineBatch)
 	}
 	b := p.cur
-	b.lines = append(b.lines, text)
-	b.size += len(text)
+	b.lines = append(b.lines, in)
+	b.size += len(in.text)
 	switch {
 	case len(b.lines) >= maxBatchLines, b.size >= maxBatchBytes, int(p.inFlight.Load()) < p.workers:
 		p.sendLocked()
@@ -179,8 +179,8 @@ func (p *parallelSanitizer) sendPending() {
 
 func (p *parallelSanitizer) workLoop() {
 	for b := range p.work {
-		for _, text := range b.lines {
-			line, marker := sanitizeLine(text, p.metricsEnabled, p.failPolicy)
+		for _, in := range b.lines {
+			line, marker := sanitizeLine(in, p.metricsEnabled, p.failPolicy)
 			b.out = append(b.out, line...)
 			b.out = append(b.out, '\n')
 			if marker {
