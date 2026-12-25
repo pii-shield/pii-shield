@@ -4,25 +4,28 @@ package scanner
 // FindLuhnSequences looks for.
 const minCardDigits = 13
 
-// hasCardRun reports whether line holds at least minCardDigits digits in a
-// row, each at most one space or dash from the next (see digitsConnected). A
-// line without such a run has no card number in it, and that is nearly every
-// line.
+// maxCardDigits is the length of the longest one.
+const maxCardDigits = 19
+
+// nextCardRun finds the first run of at least minCardDigits digits, each at
+// most one space or dash from the next (see digitsConnected), that starts at
+// from or later. from must not be inside a run. It returns the place of the
+// first digit and of the last one, and ok is false when there is none: nearly
+// every line has no such run, and so no card number.
 //
 // Such a run is minCardDigits bytes long or more, and one of any two bytes
 // next to each other in it is a digit. So it is enough to look at two bytes in
 // every minCardDigits+1, and to count only where one of them is a digit.
-func hasCardRun(line string) bool {
-	for i := minCardDigits - 1; i < len(line); {
-		at := i
-		if !isASCIIDigit(line[at]) {
-			at--
-			if !isASCIIDigit(line[at]) {
+func nextCardRun(line string, from int) (start, end int, ok bool) {
+	for i := from + minCardDigits - 1; i < len(line); {
+		start = i
+		if !isASCIIDigit(line[start]) {
+			start--
+			if !isASCIIDigit(line[start]) {
 				i += minCardDigits // no run holds both bytes, the next one starts after them
 				continue
 			}
 		}
-		start := at
 		for {
 			if start >= 1 && isASCIIDigit(line[start-1]) {
 				start--
@@ -32,23 +35,77 @@ func hasCardRun(line string) bool {
 				break
 			}
 		}
-		digits, end := 1, start
-		for {
-			if end+1 < len(line) && isASCIIDigit(line[end+1]) {
-				end++
-			} else if end+2 < len(line) && isASCIIDigit(line[end+2]) && digitsConnected(line, end, end+2) {
-				end += 2
-			} else {
-				break
-			}
+		// The same look at two bytes, now from the start of the run.
+		if far := start + minCardDigits - 1; far >= len(line) || !isASCIIDigit(line[far]) && !isASCIIDigit(line[far-1]) {
+			i = far + minCardDigits
+			continue
+		}
+		digits := 1
+		end = start
+		for next := nextConnectedDigit(line, end); next > 0; next = nextConnectedDigit(line, end) {
+			end = next
 			digits++
 		}
 		if digits >= minCardDigits {
-			return true
+			return start, end, true
 		}
 		i = end + minCardDigits + 1
 	}
-	return false
+	return 0, 0, false
+}
+
+// nextConnectedDigit returns the place of the digit that follows the one at i
+// in its run, or 0 at the end of the run.
+func nextConnectedDigit(line string, i int) int {
+	if i+1 < len(line) && isASCIIDigit(line[i+1]) {
+		return i + 1
+	}
+	if i+2 < len(line) && isASCIIDigit(line[i+2]) && digitsConnected(line, i, i+2) {
+		return i + 2
+	}
+	return 0
+}
+
+// numberByte says what a byte can be to findShapedNumbers.
+type numberByte uint8
+
+const (
+	// startsNumber: a digit, or the '+' or '(' in front of one.
+	startsNumber numberByte = 1 << iota
+	// gluesNumber: on the left of a number it makes that number the tail of
+	// something else (see phoneGlue).
+	gluesNumber
+	// followsKey: it can stand between a key and its number (see
+	// phoneKeyBefore).
+	followsKey
+)
+
+var numberBytes = func() (t [256]numberByte) {
+	for c := range t {
+		b := byte(c)
+		if isASCIIDigit(b) || b == '+' || b == '(' {
+			t[c] |= startsNumber
+		}
+		if phoneGlue(b) {
+			t[c] |= gluesNumber
+		}
+		switch b {
+		case ':', '=', ' ', '"', '\'', '(':
+			t[c] |= followsKey
+		}
+	}
+	return t
+}()
+
+// canFollowKey reports whether the number at i can have a key in front of it.
+// It only saves the walk back over the key: a true is checked there.
+func canFollowKey(line string, i int) bool {
+	if i < 2 || numberBytes[line[i-1]]&followsKey == 0 {
+		return false
+	}
+	// Only the separator and more spaces go before a space.
+	before := line[i-2]
+	return line[i-1] != ' ' || before == ':' || before == '=' || before == ' '
 }
 
 // keyEndings holds the last two letters of every word that can end the key of

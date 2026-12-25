@@ -52,33 +52,34 @@ type shapedNumber struct {
 // cannot see, and a second walk over every line cost about 3% of throughput
 // when the phone detector was added.
 func findShapedNumbers(line string) []shapedNumber {
-	if !strings.ContainsAny(line, "0123456789") {
-		return nil
-	}
 	var ranges []shapedNumber
 	n := len(line)
-	for i := 0; i < n; {
-		c := line[i]
-		if c != '+' && c != '(' && !isASCIIDigit(c) {
+	for i := 0; ; {
+		for i < n && numberBytes[line[i]]&startsNumber == 0 {
 			i++
-			continue
+		}
+		if i == n {
+			return ranges
 		}
 		// Glued to a word, a number or a token character on the left, the
 		// candidate is the tail of something else: abc+1234567890 in base64,
 		// 2026-123-4567 in a date-like id, user@+4917....
-		if i > 0 && phoneGlue(line[i-1]) {
+		if i > 0 && numberBytes[line[i-1]]&gluesNumber != 0 {
 			i = skipPhoneRun(line, i)
 			continue
 		}
 		end, label := 0, "phone"
-		switch c {
+		switch line[i] {
 		case '+':
 			end = matchInternationalPhone(line, i)
 		case '(':
 			end = matchNANPPhone(line, i)
 		default:
-			end = matchNANPPhone(line, i)
-			if end == 0 {
+			// Three digits and a separator open a number without a key.
+			if i+3 < n && (line[i+3] == '-' || line[i+3] == '.') {
+				end = matchNANPPhone(line, i)
+			}
+			if end == 0 && canFollowKey(line, i) {
 				end, label = matchKeyedNumber(line, i)
 			}
 		}
@@ -89,7 +90,6 @@ func findShapedNumbers(line string) []shapedNumber {
 		}
 		i = skipPhoneRun(line, i)
 	}
-	return ranges
 }
 
 // insideURL reports whether the candidate at line[i:] sits in the query of a

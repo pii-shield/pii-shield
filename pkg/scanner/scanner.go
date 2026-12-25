@@ -127,22 +127,11 @@ var (
 	maxTokenRecursionDepth = 32
 )
 
-var luhnPool *sync.Pool
-
 func init() {
 	// defaults. UpdateConfig builds every piece of derived state (sensitive key
 	// regex, HMAC pool), so the CLI/env, Go API, and WASM/SDK entrypoints all go
 	// through one path and stay in parity.
 	UpdateConfig(loadConfig())
-
-	// Initialize Luhn Pool (slice of ints)
-	luhnPool = &sync.Pool{
-		New: func() interface{} {
-			// Start with capacity 32 (common for shorter lines), it will grow if needed
-			s := make([]int, 0, 32)
-			return &s
-		},
-	}
 
 	for i := 1; i < 256; i++ {
 		logTable[i] = math.Log2(float64(i))
@@ -4619,92 +4608,52 @@ type Range struct {
 
 func FindLuhnSequences(line string) []Range {
 	var ranges []Range
-	if !hasCardRun(line) {
-		return ranges
-	}
-
-	// Optimization: Use sync.Pool for digitIndices to avoid allocation per line
-	digitIndicesPtr := luhnPool.Get().(*[]int)
-	defer luhnPool.Put(digitIndicesPtr)
-
-	// Reset slice length to 0, keep capacity
-	digitIndices := (*digitIndicesPtr)[:0]
-
-	// Collect ASCII digits only: the validation below (validLuhnFromIndices,
-	// countDistinctDigits) does byte math (line[idx]-'0'), so collecting
-	// non-ASCII digits via unicode.IsDigit would feed it rune start offsets
-	// of multibyte characters — garbage arithmetic on continuation bytes.
-	for i := 0; i < len(line); i++ {
-		if line[i] >= '0' && line[i] <= '9' {
-			digitIndices = append(digitIndices, i)
+	for from := 0; ; {
+		first, last, ok := nextCardRun(line, from)
+		if !ok {
+			return mergeRanges(ranges)
 		}
-	}
-
-	// Update the pointer in the pool (in case append grew the slice reallocating underlying array)
-	*digitIndicesPtr = digitIndices
-
-	numDigits := len(digitIndices)
-
-	// runEnd is one past the last digit connected to digitIndices[i] (each
-	// pair at most one space or dash apart). A window can only be as long as
-	// its run, so the lengths are capped by it instead of walking the same
-	// prefix again for every window length and every start: with seven
-	// lengths per start that walk was 6-9% of scan time (campaign item O9).
-	// Connectivity is a property of neighbouring digits, so runEnd never
-	// moves back as i advances and the whole scan is one pass.
-	runEnd := 0
-	for i := 0; i <= numDigits-13; i++ {
-		if runEnd < i+1 {
-			runEnd = i + 1
-		}
-		for runEnd < numDigits && digitsConnected(line, digitIndices[runEnd-1], digitIndices[runEnd]) {
-			runEnd++
-		}
-		maxLen := 19
-		if i+maxLen > numDigits {
-			maxLen = numDigits - i
-		}
-		if runEnd-i < maxLen {
-			maxLen = runEnd - i
-		}
-
-		// The letter or digit before this one belongs to the same word, so none
-		// of the lengths passes isValidBoundary.
-		if s := digitIndices[i]; s > 0 && (isASCIIDigit(line[s-1]) || isASCIILetter(line[s-1])) {
-			continue
-		}
-
-		for L := 13; L <= maxLen; L++ {
-			startIdx := digitIndices[i]
-			endIdx := digitIndices[i+L-1] + 1
-
-			// Boundary Check
-			if !isValidBoundary(line, startIdx, endIdx) {
+		for start := first; start <= last; start++ {
+			// The first digit of every issuer prefix (see bin.go) is 2 to 6, and
+			// after a letter or a digit no length passes isValidBoundary.
+			if line[start] < '2' || line[start] > '6' ||
+				start > 0 && (isASCIIDigit(line[start-1]) || isASCIILetter(line[start-1])) {
 				continue
 			}
-
-			// Guard against degenerate all-same-digit padding (e.g. "0000000000000000",
-			// which is Luhn-valid by construction). Real card numbers, including common
-			// test cards like Visa's 4111111111111111, can have as few as 2 distinct
-			// digits, so the threshold must stay at 2, not higher.
-			if countDistinctDigits(line, digitIndices[i:i+L]) < 2 {
-				continue
+			// ASCII digits only: the checks below do byte math (line[idx]-'0'),
+			// and a digit of another script would feed them the bytes of a
+			// multibyte character.
+			var window [maxCardDigits]int
+			window[0] = start
+			n := 1
+			for next := nextConnectedDigit(line, start); next > 0 && n < maxCardDigits; next = nextConnectedDigit(line, next) {
+				window[n] = next
+				n++
 			}
-
-			// A checksum alone accepts one random digit string in ten; require
-			// an issuer prefix and a length that issuer uses (F7, see bin.go).
-			// Checked before the Luhn sum because it is cheaper and rejects
-			// most candidates.
-			if !matchesCardBIN(line, digitIndices[i:i+L]) {
-				continue
-			}
-
-			if validLuhnFromIndices(line, digitIndices[i:i+L]) {
-				ranges = append(ranges, Range{Start: startIdx, End: endIdx})
+			for l := minCardDigits; l <= n; l++ {
+				if isCardNumber(line, window[:l]) {
+					ranges = append(ranges, Range{Start: start, End: window[l-1] + 1})
+				}
 			}
 		}
+		from = last + 1
 	}
-	return mergeRanges(ranges)
+}
+
+// isCardNumber reports whether the digits at indices are a card number. The
+// cheap checks come first, and each one rejects most candidates.
+func isCardNumber(line string, indices []int) bool {
+	// A checksum alone accepts one random digit string in ten; require an
+	// issuer prefix and a length that issuer uses (F7, see bin.go).
+	return matchesCardBIN(line, indices) &&
+		isValidBoundary(line, indices[0], indices[len(indices)-1]+1) &&
+		// Guard against degenerate all-same-digit padding (e.g.
+		// "0000000000000000", which is Luhn-valid by construction). Real card
+		// numbers, including common test cards like Visa's 4111111111111111,
+		// can have as few as 2 distinct digits, so the threshold must stay at
+		// 2, not higher.
+		countDistinctDigits(line, indices) >= 2 &&
+		validLuhnFromIndices(line, indices)
 }
 
 func countDistinctDigits(line string, indices []int) int {
