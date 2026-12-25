@@ -106,7 +106,7 @@ func (st *configState) keyedReference(segment string, start, i int, state *segme
 		if sep != '=' && sep != ':' || !st.isSensitiveKey(trimQuotes(segment[start:from-1])) {
 			return 0, 0, false
 		}
-	} else if !(state.pendingKeySensitive && state.isInValuePos) && !state.sepAfterSensitiveKey && !state.bearerAfterKey {
+	} else if (!state.pendingKeySensitive || !state.isInValuePos) && !state.sepAfterSensitiveKey && !state.bearerAfterKey {
 		return 0, 0, false
 	}
 	to = from + st.referenceLen(segment[from:])
