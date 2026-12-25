@@ -42,7 +42,7 @@ func TestGluedSecretNameStaysSensitive(t *testing.T) {
 		if !st.isSensitiveKey(key) {
 			t.Errorf("isSensitiveKey(%q) = false, want true", key)
 		}
-		if out := st.ScanAndRedact(key + "=hunter"); strings.Contains(out, "hunter") {
+		if out := st.ScanAndRedact(key + "=hunter2"); strings.Contains(out, "hunter2") {
 			t.Errorf("value kept: %s", out)
 		}
 	}

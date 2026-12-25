@@ -229,5 +229,13 @@
     },
     "input": "password: ${DB_PASSWORD}\ntoken: ${{ secrets.GITHUB_TOKEN }}\npassword=${DB_PASSWORD:-hunter2x}",
     "expected": "password: ${DB_PASSWORD}\ntoken: ${{ secrets.GITHUB_TOKEN }}\npassword=[HIDDEN:269aa0]{DB_PASSWORD:[HIDDEN:8d1bd7]}"
+  },
+  {
+    "name": "field_key_plain_value_kept",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "- key: ca.crt\ntopologyKey: kubernetes.io/hostname\nkey: hunter2\napi_key: winter",
+    "expected": "- key: ca.crt\ntopologyKey: kubernetes.io/hostname\nkey: [HIDDEN:96a2b3]\napi_key: [HIDDEN:f296ee]"
   }
 ]

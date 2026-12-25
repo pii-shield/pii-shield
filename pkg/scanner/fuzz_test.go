@@ -105,6 +105,7 @@ func FuzzScanText(f *testing.F) {
 	f.Add("a\rb\nc\r\r\nd")
 	f.Add("card 4539148803436467\n4539148803436467")
 	f.Add("- name: DB_PASSWORD\n  value: winter\n")
+	f.Add("- key: ca.crt\n  license key=winter\n")
 	f.Add("{\"name\": \"token\",\n \"\xff_value\": \"winter\"}")
 	for _, s := range malformedLogSeeds {
 		f.Add(s + "\n" + s)

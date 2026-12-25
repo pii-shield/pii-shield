@@ -3053,7 +3053,7 @@ func (st *configState) processEqualPair(rawToken string, forcedSensitive bool, o
 				return false, true
 			}
 
-			keySensitive := st.isSensitivePairKey(key) || overrideSensitivity
+			keySensitive := st.isSensitivePairKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity
 
 			sb.WriteString(quote)
 			st.writeKeyHalf(key, sb)
@@ -3097,7 +3097,7 @@ func (st *configState) processEqualPair(rawToken string, forcedSensitive bool, o
 		key := rawToken[:idx] // Up to =
 		val := rawToken[idx+1:]
 
-		keySensitive := st.isSensitivePairKey(key) || overrideSensitivity ||
+		keySensitive := st.isSensitivePairKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity ||
 			(isSessionKey(key) && st.isSessionTokenValue(val))
 
 		st.writeKeyHalf(key, sb)
@@ -3361,7 +3361,7 @@ func (st *configState) processColonPair(rawToken string, overrideSensitivity boo
 		val := rawToken[idx+1:]
 
 		key := trimQuotes(keyRaw)
-		keySensitive := st.isSensitiveKey(key) || overrideSensitivity ||
+		keySensitive := st.isSensitiveKey(key) && !st.isPlainUnderFieldKey(key, val) || overrideSensitivity ||
 			(isSessionKey(key) && st.isSessionTokenValue(trimQuotes(val)))
 
 		// Recursively process val? Val might be empty if "key:"
@@ -4886,6 +4886,10 @@ type segmentState struct {
 	// of the log prefix (thread, logger), not the thing the error is about.
 	bracketAfterContext bool
 
+	// True if the previous token was a key that a word in front makes more than
+	// a field (license key:, see isTwoWordKey).
+	twoWordKey bool
+
 	// True if the pending key names a secret outright (see keyNamesSecret).
 	keyNamesSecret bool
 }
@@ -5164,6 +5168,11 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		// word; a secret has ASCII in it.
 		forced = false
 	}
+	// key: ca.crt and topologyKey: kubernetes.io/hostname name a field, not a
+	// credential (see isFieldKeyName).
+	if forced && state.isInValuePos && !state.twoWordKey && st.isPlainUnderFieldKey(prevClean, cleanToken) {
+		forced = false
+	}
 	// "key" in prose is how a database names an index or a constraint:
 	// MySQL's "Duplicate entry 'x' for key 'users.email'", Postgres'
 	// "duplicate key value violates unique constraint", "ADD KEY
@@ -5274,6 +5283,10 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			override = true
 			state.nextValueIsSensitive = false
 		}
+	}
+	state.twoWordKey = st.isTwoWordKey(prevClean, trimmed)
+	if state.twoWordKey && strings.IndexAny(trimmed, ":=") < len(trimmed)-1 && strings.ContainsAny(trimmed, ":=") {
+		override = true // license key=winter
 	}
 	// An abbreviated commit hash under a commit/sha key (git_sha=a1b2c3d4e5f6,
 	// "commit": "a1b2c3d4e5f6") is a public identifier. isGitHash only knows

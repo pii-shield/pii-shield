@@ -36,7 +36,8 @@ func TestIndexNameAfterBareKeyKept(t *testing.T) {
 
 // TestBareKeyStillForcesSecrets: the relaxation is for word compounds after
 // the bare word key only. A random token, a signature, a compound that names
-// a secret, a value after key: or key=, and a value after a strong secret
+// a secret, a value after key: or key= that is not plain words (see
+// isFieldKeyName), and a value after a strong secret
 // word keep the force.
 func TestBareKeyStillForcesSecrets(t *testing.T) {
 	oldCfg := activeCfg()
@@ -48,8 +49,8 @@ func TestBareKeyStillForcesSecrets(t *testing.T) {
 		{"key Xk9_Qp2Lm7_Zt4Rw8", "Xk9_Qp2Lm7_Zt4Rw8"},
 		{"key 'k3j9x2ab_qz7vwm1p'", "k3j9x2ab_qz7vwm1p"},
 		{"key AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"},
-		{"key: users.email", "users.email"},
-		{"key=users.email", "users.email"},
+		{"key: hunter2", "hunter2"},
+		{"key=hunter2", "hunter2"},
 		{"password users.email", "users.email"},
 		{"token user_service.prod", "user_service.prod"},
 	} {

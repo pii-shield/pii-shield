@@ -73,10 +73,10 @@ func TestProcessEqualPairEdgeCases(t *testing.T) {
 	sb.Reset()
 
 	// Test quoted nested assignment where the value itself contains a further
-	// separator ("data"=key=val): the non-sensitive outer key "data" recurses
-	// into processTokenLogic on "key=val", which redacts "val" because "key"
+	// separator ("data"=token=val): the non-sensitive outer key "data" recurses
+	// into processTokenLogic on "token=val", which redacts "val" because "token"
 	// is a default sensitive key.
-	_, handled = cfgState().processEqualPair(`"data=key=val"`, false, false, &sb, 0)
+	_, handled = cfgState().processEqualPair(`"data=token=val"`, false, false, &sb, 0)
 	if !handled {
 		t.Errorf("Expected quoted nested assignment to be handled")
 	}

@@ -44,7 +44,7 @@ func (st *configState) referenceLen(s string) int {
 			name = strings.TrimPrefix(strings.TrimPrefix(name, "$"), ".")
 		}
 	}
-	if !st.isVariableName(name) {
+	if !st.readsAsName(name, "_.") {
 		return 0
 	}
 	return n
@@ -57,14 +57,14 @@ func (st *configState) isReference(val string) bool {
 	return val != "" && st.referenceLen(val) == len(val)
 }
 
-// isVariableName reports whether name is made of words and abbreviations
-// joined by '_' and '.', each with at most two digits after it, and its
+// readsAsName reports whether name is made of words and abbreviations joined
+// by the separators in seps, each with at most two digits after it, and its
 // letters read like words. One word with digits (hunter2) is not a name.
-func (st *configState) isVariableName(name string) bool {
+func (st *configState) readsAsName(name, seps string) bool {
 	if st.config.DisableBigramCheck || len(name) < 3 || len(name) > 128 {
 		return false
 	}
-	single := !strings.ContainsAny(name, "_.")
+	single := !strings.ContainsAny(name, seps)
 	var c codeNameParts
 	for i := 0; i < len(name); {
 		start := i
@@ -82,7 +82,7 @@ func (st *configState) isVariableName(name string) bool {
 			return false
 		}
 		if i < len(name) {
-			if name[i] != '_' && name[i] != '.' || i+1 == len(name) {
+			if strings.IndexByte(seps, name[i]) < 0 || i+1 == len(name) {
 				return false
 			}
 			i++
