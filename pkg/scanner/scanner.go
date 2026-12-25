@@ -1835,16 +1835,23 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 				// The marker is the value the preceding key, context word
 				// ("Error") or "Bearer" was waiting for, so it consumes them
 				// exactly as the original token did on the first pass.
-				state.pendingKeySensitive = false
-				state.pendingContextSensitive = false
-				state.pendingBearer = false
-				state.pendingBasic = false
-				state.pendingScheme = false
-				state.isInValuePos = false
+				state.valueWritten()
 				state.afterMarker = true
 				i += end + 1
 				start = i
 				seenInvalid = false
+				continue
+			}
+		}
+
+		if r == '{' {
+			if from, to, ok := st.keyedReference(segment, start, i, &state); ok {
+				if from > start {
+					st.processAndAppend(segment[start:from], sb, &state, depth)
+				}
+				sb.WriteString(segment[from:to])
+				state.valueWritten()
+				i, start = to, to
 				continue
 			}
 		}
@@ -2806,6 +2813,12 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 				return
 			}
 		}
+	}
+
+	// password: "${DB_PASSWORD}" names a variable and holds no secret.
+	if forcedSensitive && st.isReference(content) {
+		sb.WriteString(original)
+		return
 	}
 
 	// 2.5 Deterministic Check: built-in secret signatures. Runs after the user's
@@ -4877,6 +4890,17 @@ type segmentState struct {
 	keyNamesSecret bool
 }
 
+// valueWritten drops what the tokens before a value have said about it: the
+// value has been written without processAndAppend.
+func (state *segmentState) valueWritten() {
+	state.pendingKeySensitive = false
+	state.pendingContextSensitive = false
+	state.pendingBearer = false
+	state.pendingBasic = false
+	state.pendingScheme = false
+	state.isInValuePos = false
+}
+
 // looksLikeSecretWord reports whether a word carries a digit, or a symbol
 // other than the hyphen and dot that ordinary words contain.
 func looksLikeSecretWord(s string) bool {
@@ -5267,6 +5291,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
 	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
+		state.pendingAfterCopula && st.isReference(cleanToken) && !st.matchesCustomRule(cleanToken) ||
 		!forced && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
 			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)

@@ -221,5 +221,13 @@
     },
     "input": "nginx@sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00 at 0x7f9d6a9cc340 password=sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00",
     "expected": "nginx@sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00 at 0x7f9d6a9cc340 password=[HIDDEN:64899f]"
+  },
+  {
+    "name": "variable_reference_kept_default_hidden",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "password: ${DB_PASSWORD}\ntoken: ${{ secrets.GITHUB_TOKEN }}\npassword=${DB_PASSWORD:-hunter2x}",
+    "expected": "password: ${DB_PASSWORD}\ntoken: ${{ secrets.GITHUB_TOKEN }}\npassword=[HIDDEN:269aa0]{DB_PASSWORD:[HIDDEN:8d1bd7]}"
   }
 ]
