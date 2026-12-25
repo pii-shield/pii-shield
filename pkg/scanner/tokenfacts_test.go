@@ -77,7 +77,12 @@ func TestTokenFactsMatchReference(t *testing.T) {
 		if got, want := isUUID(tok), uuidRegex.MatchString(tok); got != want {
 			t.Fatalf("isUUID(%q) = %v, want %v", tok, got, want)
 		}
-		if !set.has(structureBytes) && !set.nonASCII && referenceIsStructured(tok) {
+		for _, want := range []byteSet{structureBytes, safeShapeBytes, digitBytes} {
+			if got := want.in(tok); got != (set.has(want) || set.nonASCII && want.nonASCII) {
+				t.Fatalf("%+v.in(%q) = %v", want, tok, got)
+			}
+		}
+		if !structureBytes.in(tok) && referenceIsStructured(tok) {
 			t.Fatalf("%q has structure but none of structureBytes", tok)
 		}
 		if !set.has(compoundBytes) && st.isWordCompound(tok) || !set.has(digitBytes) && st.isCamelDigitCompound(tok) {

@@ -2020,7 +2020,7 @@ func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, 
 	}
 
 	// Most tokens hold nothing that the steps below take apart.
-	if set := byteSetOf(rawToken); !set.has(structureBytes) && !set.nonASCII {
+	if !structureBytes.in(rawToken) {
 		if !isValuePos && (st.isSensitiveKey(rawToken) || overrideSensitivity) {
 			sb.WriteString(rawToken)
 			return true
@@ -4103,7 +4103,7 @@ func (st *configState) isSafeRegexWhitelisted(content string) bool {
 func isSafe(token string) bool {
 	// Note: URL check moved up to processTokenLogic to handle masking.
 
-	if set := byteSetOf(token); !set.has(safeShapeBytes) {
+	if !safeShapeBytes.in(token) {
 		return isTimestamp(token) || isGitHash(token) || isMongoObjectID(token) || isSSHKey(token)
 	}
 

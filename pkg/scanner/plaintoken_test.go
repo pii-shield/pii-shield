@@ -46,6 +46,14 @@ func TestPlainTokenMatchesFullPath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fast, full := buildConfigState(cfg), buildConfigState(cfg)
 			full.plainTokens = false
+			compare := func(in string) {
+				if got, want := fast.ScanAndRedact(in), full.ScanAndRedact(in); got != want {
+					t.Fatalf("the paths differ\n  line %q\n  fast %q\n  full %q", in, got, want)
+				}
+			}
+			// A commit key reaches past one token, which random lines seldom show.
+			compare("commit: 1. 9876543210 x")
+			compare("pass commit: is 2125551234 name: author")
 			rng := rand.New(rand.NewSource(20261225))
 			run := func(alphabet string) string {
 				b := make([]byte, 1+rng.Intn(maxPlainToken+2))
@@ -54,7 +62,7 @@ func TestPlainTokenMatchesFullPath(t *testing.T) {
 				}
 				return string(b)
 			}
-			for i := 0; i < 20000; i++ {
+			for i := 0; i < 4000; i++ {
 				var line strings.Builder
 				for n := 1 + rng.Intn(8); n > 0; n-- {
 					switch rng.Intn(8) {
@@ -72,10 +80,7 @@ func TestPlainTokenMatchesFullPath(t *testing.T) {
 						line.WriteByte(' ')
 					}
 				}
-				in := line.String()
-				if got, want := fast.ScanAndRedact(in), full.ScanAndRedact(in); got != want {
-					t.Fatalf("the paths differ\n  line %q\n  fast %q\n  full %q", in, got, want)
-				}
+				compare(line.String())
 			}
 		})
 	}

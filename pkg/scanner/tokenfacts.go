@@ -30,11 +30,26 @@ func (b byteSet) has(other byteSet) bool {
 	return b.low&other.low|b.high&other.high != 0
 }
 
+// in reports whether s holds one of the bytes of b, where a set that is not
+// ASCII only stands for every byte outside ASCII. It stops at the first one:
+// processTokenLogic asks this at every level of a nested value, and a full
+// pass over the rest of a 2 MB a=a=a=... line at each level was most of the
+// time of that line.
+func (b byteSet) in(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 64 && b.low>>c&1 != 0 || c >= 64 && c < utf8.RuneSelf && b.high>>(c-64)&1 != 0 || c >= utf8.RuneSelf && b.nonASCII {
+			return true
+		}
+	}
+	return false
+}
+
 var (
 	// structureBytes are in every token that processTokenLogic takes apart:
 	// a pair, a quoted value, a URL or its query, a marker, an escape. The
-	// full-width colon is not ASCII and is asked for separately.
-	structureBytes = byteSetOf(":='\"`?[\\")
+	// full-width colon puts every byte outside ASCII in the set.
+	structureBytes = byteSetOf(":='\"`?[\\" + fullWidthColon)
 	// safeShapeBytes are in every token that isSafe knows by its
 	// punctuation: a URL, an address, a path, a file name, a decimal number,
 	// a snake_case name.
