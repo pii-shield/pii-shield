@@ -246,5 +246,13 @@
     },
     "input": "session 8Kd02mQxZ7pLw4Rt started password=winter2024\nGET /cb?code=AKIAIOSFODNN7EXAMPLE HTTP/1.1\n-----BEGIN PRIVATE KEY-----\nMIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBANNVDgaquct28dr5\n-----END PRIVATE KEY-----",
     "expected": "session 8Kd02mQxZ7pLw4Rt started password=[HIDDEN:98a4e7]\nGET /cb?code=[HIDDEN:411a49] HTTP/1.1\n[HIDDEN:7b7139]\n[HIDDEN:d7ddcf]\n[HIDDEN:83abb7]"
+  },
+  {
+    "name": "private_key_on_one_line",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "{\"pem\":\"-----BEGIN RSA PRIVATE KEY-----\\nMIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBANNVDgaquct28dr5\\n-----END RSA PRIVATE KEY-----\\n\",\"id\":1}",
+    "expected": "{\"pem\":\"-----BEGIN RSA PRIVATE KEY-----\\n[HIDDEN:d7ddcf]\\n-----END RSA PRIVATE KEY-----\\n\",\"id\":1}"
   }
 ]

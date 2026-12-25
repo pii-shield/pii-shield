@@ -154,10 +154,7 @@ func (st *configState) scanNamedValue(line string) string {
 		isInValuePos:        true,
 		valueOfQuotedKey:    line[col] == '"' || line[col] == '\'',
 	})
-	if st.config.DisableEntropy {
-		return st.hideFormats(sb.String())
-	}
-	return sb.String()
+	return st.hideLeftover(sb.String())
 }
 
 // isValueReference reports whether a YAML value holds no text of its own: a

@@ -1513,10 +1513,7 @@ func (st *configState) ScanAndRedact(logLine string) string {
 	defer bufferPool.Put(sb)
 
 	st.scanLine(logLine, sb, 0)
-	if st.config.DisableEntropy {
-		return st.hideFormats(sb.String())
-	}
-	return sb.String()
+	return st.hideLeftover(sb.String())
 }
 
 // ScanAndRedactText redacts text that may span several lines, scanning each
