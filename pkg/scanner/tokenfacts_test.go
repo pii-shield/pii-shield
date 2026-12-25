@@ -90,3 +90,45 @@ func TestTokenFactsMatchReference(t *testing.T) {
 		}
 	}
 }
+
+// TestNestedClassKeepsResult: a token with structure is written the same
+// whether its class was read to the end or is anyClass, under every
+// combination of what the caller knows about it.
+func TestNestedClassKeepsResult(t *testing.T) {
+	st := buildConfigState(campaignConfig())
+	parts := strings.Fields(`a=1 &b=2 & = : ? " ' \ \" \n [ { } , ; / . - _ @ :// http://h/p?q=1 "a=1&b=2" 'x=1&y=2' "k":"v"
+		password token key user hunter2 Kaffee1977 xK9mQ2vL7pR4tW8z INFO:auth: 2026-09-27T14:15:31.478Z [HIDDEN:abc123]
+		12345:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA ： é bGVuYTpqcjBYUWdVaVpSRjM=`)
+	rng := rand.New(rand.NewSource(20261225))
+	for i := 0; i < 20000; i++ {
+		var b strings.Builder
+		for n := 1 + rng.Intn(7); n > 0; n-- {
+			b.WriteString(parts[rng.Intn(len(parts))])
+		}
+		tok := b.String()
+		if i%4 == 0 {
+			tok = `"` + tok + `"`
+		}
+		if !classOf(tok).has(hasStructure | hasWide) {
+			continue
+		}
+		on := func(bit int) bool { return i>>bit&1 != 0 }
+		var exact, any strings.Builder
+		key := st.processTokenClass(tok, classOf(tok), on(2), on(3), on(4), on(5), on(6), &exact, 0)
+		anyKey := st.processTokenClass(tok, anyClass, on(2), on(3), on(4), on(5), on(6), &any, 0)
+		if exact.String() != any.String() || key != anyKey {
+			t.Fatalf("%q: exact class %q %v, any class %q %v", tok, exact.String(), key, any.String(), anyKey)
+		}
+	}
+	for _, head := range []string{strings.Repeat("a", nestedHead-1), strings.Repeat("a", nestedHead)} {
+		for _, tail := range []string{"", "b", "B7", "=b", "é"} {
+			tok := head + tail
+			if got := nestedClassOf(tok); got != classOf(tok) && got != anyClass {
+				t.Errorf("nestedClassOf(%d bytes + %q) = %b, want %b", len(head), tail, got, classOf(tok))
+			}
+		}
+	}
+	if got := nestedClassOf(strings.Repeat("a=", nestedHead)); got != anyClass {
+		t.Errorf("a long nested pair was read to its end: %b", got)
+	}
+}

@@ -2032,11 +2032,12 @@ func isBareAssignment(tok string) bool {
 // autoQuote says the value belongs to a quoted key, so a hidden bare number
 // or literal is written in quotes to keep the JSON valid; see processAndAppend.
 func (st *configState) processTokenLogic(rawToken string, forcedSensitive bool, contextSensitive bool, isValuePos bool, autoQuote bool, overrideSensitivity bool, sb *strings.Builder, depth int) (isKey bool) {
-	return st.processTokenClass(rawToken, classOf(rawToken), forcedSensitive, contextSensitive, isValuePos, autoQuote, overrideSensitivity, sb, depth)
+	return st.processTokenClass(rawToken, nestedClassOf(rawToken), forcedSensitive, contextSensitive, isValuePos, autoQuote, overrideSensitivity, sb, depth)
 }
 
 // processTokenClass is processTokenLogic for a caller that has the class of
-// rawToken already.
+// rawToken already. The class of a token with structure may be anyClass (see
+// nestedClassOf): below the first check it may only be used to skip a check.
 func (st *configState) processTokenClass(rawToken string, class tokenClass, forcedSensitive bool, contextSensitive bool, isValuePos bool, autoQuote bool, overrideSensitivity bool, sb *strings.Builder, depth int) (isKey bool) {
 	// Recursion bound: past the limit, score the remainder as one opaque
 	// token instead of descending further (see maxTokenRecursionDepth).

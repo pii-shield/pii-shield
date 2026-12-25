@@ -74,6 +74,31 @@ func classOf(s string) tokenClass {
 
 func (c tokenClass) has(any tokenClass) bool { return c&any != 0 }
 
+const (
+	// nestedHead is how much of a nested value nestedClassOf reads first.
+	nestedHead = 256
+	// anyClass stands for a token that was not read to its end: it may hold
+	// any byte.
+	anyClass = ^tokenClass(0)
+)
+
+// nestedClassOf is classOf for a value inside another token. When the first
+// bytes of a long value show that it will be taken apart, the rest is not
+// read: a value inside it comes back here at every level, and a full pass
+// over the rest of a 2 MB a=a=a=... line at each level was most of the time
+// of that line. processTokenClass uses the class of such a token only to skip
+// checks, so anyClass changes the speed and not the result.
+func nestedClassOf(s string) tokenClass {
+	if len(s) <= nestedHead {
+		return classOf(s)
+	}
+	head := classOf(s[:nestedHead])
+	if head.has(hasStructure | hasWide) {
+		return anyClass
+	}
+	return head | classOf(s[nestedHead:])
+}
+
 // isUUID reports whether s is a UUID in its usual form: 8-4-4-4-12 hex
 // characters, in any case.
 func isUUID(s string) bool {
