@@ -213,5 +213,13 @@
     },
     "input": "- name: DB_PASSWORD\n  value: winter2024\n- name: DB_HOST\n  value: db.local",
     "expected": "- name: DB_PASSWORD\n  value: [HIDDEN:98a4e7]\n- name: DB_HOST\n  value: db.local"
+  },
+  {
+    "name": "digest_kept_hidden_under_password",
+    "config": {
+      "salt": "parity-golden-salt-0123456789abc"
+    },
+    "input": "nginx@sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00 at 0x7f9d6a9cc340 password=sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00",
+    "expected": "nginx@sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00 at 0x7f9d6a9cc340 password=[HIDDEN:64899f]"
   }
 ]

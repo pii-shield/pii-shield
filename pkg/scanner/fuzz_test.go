@@ -9,6 +9,7 @@ import (
 func FuzzScanner(f *testing.F) {
 	// Seed corpus with some interesting values
 	f.Add("normal log line")
+	f.Add("nginx@sha256:eaaa7b11777babe28e6133a8b19ff71cea687e0d7f05158dee95a71f76ce3d00 at 0x7f9d6a9cc340 1##2##3 o.s.b.Bean $GITHUB_URL")
 	f.Add("key=value")
 	f.Add("password=secret")
 	f.Add("https://example.com?token=123")

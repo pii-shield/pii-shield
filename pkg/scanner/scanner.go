@@ -2915,8 +2915,9 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	threshold *= cfg.ConfidenceThreshold
 
 	// An id in the exact format of a known program (blk_…, attempt_…,
-	// req-<uuid>) is no secret, on an ERROR line either.
-	if !forcedSensitive && score > threshold && isPublicID(content) {
+	// req-<uuid>) is no secret, on an ERROR line either, and neither is a
+	// memory address.
+	if !forcedSensitive && score > threshold && (isPublicID(content) || isMachineValue(content)) {
 		sb.WriteString(original)
 		return
 	}
@@ -2924,7 +2925,7 @@ func (st *configState) processSingleToken(content, original string, forcedSensit
 	// A name printed by a program (QuorumCnxManager$Listener@493) is scored word
 	// by word. Asked only here, so a token under the threshold costs nothing.
 	if !forcedSensitive && !contextSensitive && score > threshold {
-		if s, ok := st.codeNameComplexity(content); ok {
+		if s, ok := st.printedNameComplexity(content); ok {
 			score = s
 		}
 	}
@@ -3401,6 +3402,10 @@ func (st *configState) processColonPair(rawToken string, overrideSensitivity boo
 
 		sb.WriteString(keyRaw) // Write original key (with quotes)
 		sb.WriteRune(':')
+		if !keySensitive && isContentDigest(val, key) && !st.matchesCustomRule(val) {
+			sb.WriteString(val)
+			return false, true
+		}
 		// Route through processTokenLogic's isValuePos handling instead of
 		// calling processSingleToken directly: a quoted multi-word value (e.g.
 		// compact JSON with no space after ':') must be unwrapped and
@@ -5262,7 +5267,8 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
 	} else if st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
-		!forced && st.isTraceIDUnderKey(trimmed, state.pendingPairKey) {
+		!forced && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
+			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)
 	} else {
 		// A context word ("Error", "WARNING") lowers the threshold for the
