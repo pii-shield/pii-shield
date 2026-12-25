@@ -292,6 +292,13 @@ jobs:
     - name: Compare benchmarks with main (push to a scanner branch)
       if: github.event_name == 'push' && startsWith(github.ref_name, 'scanner-')
       run: BASE_REF=origin/main scripts/bench-gate.sh
+    - name: Time the CLI with one and several workers (push to a scanner branch)
+      if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref_name, 'scanner-') }}
+      run: |
+        refs="origin/main"
+        git rev-parse --verify -q origin/scanner-false-positives-loghub && refs="$refs origin/scanner-false-positives-loghub"
+        # shellcheck disable=SC2086 # a list of refs
+        scripts/cli-speed.sh $refs HEAD
     - name: Run benchmarks (push, no base to compare)
       if: github.event_name != 'pull_request' && !startsWith(github.ref_name, 'scanner-')
       run: go test -run '^$' -bench=. -benchmem ./pkg/scanner

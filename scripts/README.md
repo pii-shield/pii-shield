@@ -23,6 +23,7 @@ via `generate-access-log-fixture.sh` — the default in CI.
 | Script | Purpose | Needs |
 | --- | --- | --- |
 | `bench-gate.sh` | Scanner benchmarks at a base ref and at the working tree, compared with benchstat; the pull-request performance gate | Go |
+| `cli-speed.sh` | Times the CLI of one or more git refs on the public Loghub samples with 1, 2 and 4 workers, and fails when the output depends on the number of workers. |
 | `check-test-docs.sh` | Every test script, deployment path and operator test target is in `docs/testing.md`, and every script the docs name exists | bash |
 | `smoke-rules-server.sh <image>` | The rule server image starts, takes a rule set through its API and serves it back | Docker, curl |
 | `smoke-ebpf-agent.sh <binary>` | The eBPF audit agent counts what a shell prints, on this kernel | Linux 5.8+ with BTF, root |
