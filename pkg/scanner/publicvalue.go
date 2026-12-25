@@ -123,7 +123,7 @@ func (st *configState) constantComplexity(token string) (float64, bool) {
 	}
 	best := 0.0
 	for part := range strings.SplitSeq(name, "_") {
-		if !byteSetOf(part).has(digitBytes) {
+		if !classOf(part).has(hasDigit) {
 			best = max(best, st.calculateRawComplexity(part))
 		}
 	}

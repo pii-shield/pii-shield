@@ -2,47 +2,73 @@ package scanner
 
 import "unicode/utf8"
 
-// byteSet is the set of ASCII bytes in a token, collected in one pass. The
-// checks on a token each look for a few bytes of their own; the set answers
-// at once that none of them is there, which is the usual case.
-type byteSet struct {
-	low, high uint64 // bytes 0-63 and 64-127
-	nonASCII  bool
-}
+// tokenClass says which kinds of bytes a token holds, collected in one pass.
+// The checks on a token each look for a few bytes of their own; the class
+// answers at once that none of them is there, which is the usual case.
+type tokenClass uint32
 
-func byteSetOf(s string) byteSet {
-	var b byteSet
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c < 64:
-			b.low |= 1 << c
-		case c < utf8.RuneSelf:
-			b.high |= 1 << (c - 64)
-		default:
-			b.nonASCII = true
+const (
+	hasUpper tokenClass = 1 << iota
+	hasLower
+	hasDigit
+	hasSymbol // ASCII punctuation and symbols
+	hasWide   // a byte outside ASCII
+	hasK      // k or K, without which no name ends in "key"
+	hasEqual
+	hasColon
+	hasQuote // " or '
+	// hasStructure is set by the bytes of which one is in every token that
+	// processTokenLogic takes apart: a pair, a quoted value, a URL or its
+	// query, a marker, an escape. The full-width colon is not ASCII and is
+	// asked for with hasWide.
+	hasStructure
+	// hasShape is set by the bytes of which one is in every token that isSafe
+	// knows by its punctuation: a URL, an address, a path, a file name, a
+	// decimal number, a snake_case name.
+	hasShape
+	// hasJoint is set by the bytes that separate the parts of a word compound.
+	hasJoint
+)
+
+var byteClasses = func() (t [256]tokenClass) {
+	for c := range t {
+		switch b := byte(c); {
+		case b >= utf8.RuneSelf:
+			t[c] = hasWide
+		case b >= 'A' && b <= 'Z':
+			t[c] = hasUpper
+		case b >= 'a' && b <= 'z':
+			t[c] = hasLower
+		case b >= '0' && b <= '9':
+			t[c] = hasDigit
+		case b > ' ' && b < 0x7f:
+			t[c] = hasSymbol
 		}
 	}
-	return b
+	mark := func(bytes string, class tokenClass) {
+		for i := 0; i < len(bytes); i++ {
+			t[bytes[i]] |= class
+		}
+	}
+	mark("kK", hasK)
+	mark("=", hasEqual)
+	mark(":", hasColon)
+	mark(`"'`, hasQuote)
+	mark(":='\"`?[\\", hasStructure)
+	mark(`:./\_`, hasShape)
+	mark("-._/", hasJoint)
+	return t
+}()
+
+func classOf(s string) tokenClass {
+	var c tokenClass
+	for i := 0; i < len(s); i++ {
+		c |= byteClasses[s[i]]
+	}
+	return c
 }
 
-// has reports whether the token holds one of the ASCII bytes in other.
-func (b byteSet) has(other byteSet) bool {
-	return b.low&other.low|b.high&other.high != 0
-}
-
-var (
-	// structureBytes are in every token that processTokenLogic takes apart:
-	// a pair, a quoted value, a URL or its query, a marker, an escape. The
-	// full-width colon is not ASCII and is asked for separately.
-	structureBytes = byteSetOf(":='\"`?[\\")
-	// safeShapeBytes are in every token that isSafe knows by its
-	// punctuation: a URL, an address, a path, a file name, a decimal number,
-	// a snake_case name.
-	safeShapeBytes = byteSetOf(`:./\_`)
-	// compoundBytes separate the parts of a word compound.
-	compoundBytes = byteSetOf("-._/")
-	digitBytes    = byteSetOf("0123456789")
-)
+func (c tokenClass) has(any tokenClass) bool { return c&any != 0 }
 
 // isUUID reports whether s is a UUID in its usual form: 8-4-4-4-12 hex
 // characters, in any case.

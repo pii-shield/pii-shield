@@ -19,7 +19,7 @@ func referenceIsSafe(token string) bool {
 }
 
 // referenceIsStructured asks the steps that processTokenLogic skips for a
-// token without structureBytes whether one of them would take it apart.
+// token without hasStructure whether one of them would take it apart.
 func referenceIsStructured(token string) bool {
 	_, _, wrapped := escapedOrBacktickWrap(token)
 	_, escaped := escapedJSONString(token)
@@ -62,11 +62,16 @@ func TestTokenFactsMatchReference(t *testing.T) {
 		tokens = append(tokens, string(b))
 	}
 	for _, tok := range tokens {
-		set := byteSetOf(tok)
-		if set.nonASCII != hasNonASCII(tok) {
-			t.Fatalf("nonASCII(%q) = %v", tok, set.nonASCII)
+		class := classOf(tok)
+		if class.has(hasWide) != hasNonASCII(tok) {
+			t.Fatalf("hasWide(%q) = %v", tok, class.has(hasWide))
 		}
-		if !set.nonASCII {
+		if got, ok := st.asciiComplexity(tok); ok {
+			if want := calculateShannon(tok) + calculateClassBonus(tok) + st.calculateBigramAdjustment(tok); got != want {
+				t.Fatalf("asciiComplexity(%q) = %v, want %v", tok, got, want)
+			}
+		}
+		if !class.has(hasWide) {
 			if got, want := calculateShannon(tok), referenceShannon(tok); got != want {
 				t.Fatalf("calculateShannon(%q) = %v, want %v", tok, got, want)
 			}
@@ -77,10 +82,10 @@ func TestTokenFactsMatchReference(t *testing.T) {
 		if got, want := isUUID(tok), uuidRegex.MatchString(tok); got != want {
 			t.Fatalf("isUUID(%q) = %v, want %v", tok, got, want)
 		}
-		if !set.has(structureBytes) && !set.nonASCII && referenceIsStructured(tok) {
-			t.Fatalf("%q has structure but none of structureBytes", tok)
+		if !class.has(hasStructure|hasWide) && referenceIsStructured(tok) {
+			t.Fatalf("%q has structure but no hasStructure", tok)
 		}
-		if !set.has(compoundBytes) && st.isWordCompound(tok) || !set.has(digitBytes) && st.isCamelDigitCompound(tok) {
+		if !class.has(hasJoint) && st.isWordCompound(tok) || !class.has(hasDigit) && st.isCamelDigitCompound(tok) {
 			t.Fatalf("%q is a compound without its bytes", tok)
 		}
 	}
