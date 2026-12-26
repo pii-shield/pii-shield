@@ -100,7 +100,7 @@ You need Docker. Nothing else.
    docker run -d --name pii-shield-rules \
      -p 127.0.0.1:8080:8080 \
      -v pii-shield-rules:/data \
-     ghcr.io/pii-shield/pii-shield-rules:3.1.0 --single-tenant
+     ghcr.io/pii-shield/pii-shield-rules:3.1.1 --single-tenant
    ```
 
    This is one organization named `default` and no sign-in. Without
@@ -207,7 +207,7 @@ docker run -d -p 127.0.0.1:8080:8080 \
   -e RULES_DB='postgres://rules:…@db.internal:5432/rules?sslmode=require' \
   -e RULES_BASE_URL=https://rules.example.com \
   -e RULES_SMTP_ADDR=smtp.example.com:587 -e RULES_MAIL_FROM=rules@example.com \
-  ghcr.io/pii-shield/pii-shield-rules:3.1.0
+  ghcr.io/pii-shield/pii-shield-rules:3.1.1
 ```
 
 The first instance creates the tables; one that starts at the same time
