@@ -81,3 +81,31 @@ func TestQuotedConnectionString(t *testing.T) {
 		}
 	}
 }
+
+// A name matched by the user's own pattern is a key even when it scores like a
+// random token; a random token that a broad pattern matches is still hidden.
+func TestPatternNamesLongKey(t *testing.T) {
+	oldCfg := activeCfg()
+	defer UpdateConfig(oldCfg)
+	cfg := campaignConfig()
+	if err := cfg.ApplySensitiveKeyPatterns([]string{"key"}); err != nil {
+		t.Fatal(err)
+	}
+	UpdateConfig(cfg)
+
+	for _, key := range []string{"LAUNCHDARKLY_KEY", "launchDarklySdkKey", "LAUNCHDARKLY_SDK_KEY_2", "launch-darkly.key2", "public_key"} {
+		for _, format := range []string{"%s=winter", "%s: winter", `{"%s": "winter"}`, `{"%s":"winter"}`} {
+			in := strings.Replace(format, "%s", key, 1)
+			out := ScanAndRedact(in)
+			if strings.Contains(out, "winter") || !strings.Contains(out, key) {
+				t.Errorf("ScanAndRedact(%q) = %q", in, out)
+			}
+		}
+	}
+
+	for _, secret := range []string{"xK9mQ2vLpT_KEYzR4wB8", "kXqWzRtPmNkeyVbGhJd", "Kx7mQ2vLkey9TzR4wB8nYc3", "XQ7ZKEYP2MLW9RTB_4KD8"} {
+		if out := ScanAndRedact("sent " + secret + " now"); strings.Contains(out, secret) {
+			t.Errorf("a random token passed as a name: %q", out)
+		}
+	}
+}

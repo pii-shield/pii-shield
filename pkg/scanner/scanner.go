@@ -3547,13 +3547,17 @@ func (st *configState) isSensitiveKey(key string) bool {
 		}
 		// Fast reject for 'public_key' or 'pubkey' or 'pub_key'
 		if strings.Contains(k, "pub") && strings.Contains(k, "key") {
-			return false
+			return st.matchesKeyPattern(key) && isWrittenAsName(key)
 		}
 
 		// Safety check: High entropy strings (likely secrets) should not be treated as keys
 		// even if they contain the word "secret" or "key".
 		if len(key) > 15 && st.calculateComplexity(key) > st.config.EntropyThreshold && !st.isWordsSecretName(k) && !endsInSecretWords(key) {
-			return false
+			// The user's own pattern still counts when the key is written as
+			// a name. It may be as broad as "key", so it must not turn a
+			// random token that contains the word into a name, since a name
+			// is written out.
+			return st.matchesKeyPattern(key) && isWrittenAsName(key)
 		}
 		// A key that describes tokens (prompt_tokens, token_type) holds no
 		// token; only the user's own pattern below can still make it
@@ -3576,17 +3580,14 @@ func (st *configState) isSensitiveKey(key string) bool {
 		return true
 	}
 
-	// 2. Check compiled regex (single pass, case-insensitive)
-	// sensitiveRegex is already (?i), so we match against original 'key'
-	// to avoid relying on 'k' (result of ToLower) if we want?
-	// Actually 'key' is fine.
-	if st.sensitiveRegex != nil {
-		if st.sensitiveRegex.MatchString(key) {
-			return true
-		}
-	}
+	// 2. The user's own patterns.
+	return st.matchesKeyPattern(key)
+}
 
-	return false
+// matchesKeyPattern reports whether key matches PII_SENSITIVE_KEY_PATTERNS,
+// compiled as one case-insensitive regex.
+func (st *configState) matchesKeyPattern(key string) bool {
+	return st.sensitiveRegex != nil && st.sensitiveRegex.MatchString(key)
 }
 
 // tokenCounterWords are the words that stand next to the plural "tokens" in
