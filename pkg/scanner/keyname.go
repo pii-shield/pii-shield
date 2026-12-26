@@ -96,3 +96,49 @@ func isKeyWord(w string, first bool) bool {
 	}
 	return !mixed && letters > 0 && len(w) >= 2
 }
+
+// isWrittenAsName reports whether key is two words or more, each in one case or
+// capitalised: LAUNCHDARKLY_KEY, launch-darkly.key2, launchDarklyKey. Joined
+// words need three letters, since random letters split into shorter ones.
+func isWrittenAsName(key string) bool {
+	if len(key) > maxKeyNameLen {
+		return false
+	}
+	words := 0
+	for end := len(key); end > 0; words++ {
+		start := keyWordStart(key, end)
+		joined := start > 0 && !isKeySeparator(key[start-1]) || end < len(key) && !isKeySeparator(key[end])
+		if !isCasedWord(key[start:end], joined) {
+			return false
+		}
+		end = start
+		if end > 0 && isKeySeparator(key[end-1]) {
+			end--
+		}
+	}
+	return words > 1
+}
+
+// isCasedWord reports whether w is letters in one case or capitalised, with at
+// most two digits after them, or a number of one or two digits on its own.
+func isCasedWord(w string, joined bool) bool {
+	letters := strings.TrimRight(w, "0123456789")
+	if len(w)-len(letters) > 2 || w == "" {
+		return false
+	}
+	if joined && len(letters) < 3 {
+		return false
+	}
+	upper, lower := 0, 0
+	for i := 0; i < len(letters); i++ {
+		switch {
+		case isLowerASCII(letters[i]):
+			lower++
+		case isUpperASCII(letters[i]):
+			upper++
+		default:
+			return false
+		}
+	}
+	return upper == 0 || lower == 0 || upper == 1 && isUpperASCII(letters[0])
+}

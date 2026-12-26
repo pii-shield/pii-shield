@@ -28,7 +28,7 @@ Say these limits early, before the user builds on them:
 ## 2. Try it locally first
 
 ```bash
-echo "Error: User password=MySecretPass123! failed login" | docker run -i --rm ghcr.io/pii-shield/pii-shield:3.1.0
+echo "Error: User password=MySecretPass123! failed login" | docker run -i --rm ghcr.io/pii-shield/pii-shield:3.1.1
 # Error: User password=[HIDDEN:...] failed login
 ```
 

@@ -49,7 +49,7 @@ Required production controls:
 
 ### Sizing the CPU limit
 
-The sanitizer is a single thread, so a CPU limit is a throughput ceiling:
+By default the sanitizer is a single thread, so a CPU limit is a throughput ceiling:
 once the application logs faster than the limit allows, the sidecar is
 throttled and the sanitized stream falls behind. Measured on one Apple M1
 core with 200 000-line corpora (CLI writing to a file, 2.2.8 plus the
@@ -67,7 +67,9 @@ treat these as upper bounds and measure your own logs with
 | 500m      | ~45k lines/s     | ~26k lines/s |
 | 1000m     | ~90k lines/s     | ~53k lines/s |
 
-Above 1000m there is no gain. The chart's request (100m) is what the
+Above 1000m there is no gain with the default single worker. To use more
+than one core set `PII_WORKERS`, see
+[Several cores](../CONFIGURATION.md#several-cores). The chart's request (100m) is what the
 scheduler reserves; the limit (250m) is where throttling starts. The
 operator sets no default: give `PiiPolicy.spec.resources` a limit from this
 table.

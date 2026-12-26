@@ -7,7 +7,7 @@ PII-Shield runs in-process — CLI, sidecar, or WASM. There is no hosted API and
 
 > **Same name, different projects.** This is not the PII Shield privacy proxy from the Microsoft developer-community blog (May 2026, [vikasgautam18/pii-shield](https://github.com/vikasgautam18/pii-shield)), not the piishield.ai or piishield.com prompt-redaction products, and not the [`pii-shield`](https://pypi.org/project/pii-shield/) package on PyPI by Intellirim. Our packages are `pii-shield-wasi` on PyPI and `@aragossa/pii-shield-wasi` on npm; in prose we call this project the PII-Shield sidecar.
 
-[![Release](https://img.shields.io/badge/release-v3.1.0-blue)](https://github.com/pii-shield/pii-shield/releases/tag/v3.1.0) ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg) ![Docker Pulls](https://img.shields.io/docker/pulls/thelisdeep/pii-shield) [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/pii-shield)](https://artifacthub.io/packages/search?repo=pii-shield)<br>
+[![Release](https://img.shields.io/badge/release-v3.1.1-blue)](https://github.com/pii-shield/pii-shield/releases/tag/v3.1.1) ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg) ![Docker Pulls](https://img.shields.io/docker/pulls/thelisdeep/pii-shield) [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/pii-shield)](https://artifacthub.io/packages/search?repo=pii-shield)<br>
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12945/badge)](https://www.bestpractices.dev/projects/12945) ![Go Report Card](https://goreportcard.com/badge/github.com/pii-shield/pii-shield?v=1) ![Test Coverage](https://github.com/pii-shield/pii-shield/actions/workflows/test.yml/badge.svg)
 
 "Don't let PII poison your AI models." PII-Shield ensures that sensitive data never reaches your training dataset, saving you from GDPR-forced model retraining.
@@ -90,9 +90,9 @@ The chart takes the webhook's TLS certificate from cert-manager by default (`web
 ### Docker
 Get the latest lightweight image from Docker Hub or GHCR:
 ```bash
-docker pull thelisdeep/pii-shield:3.1.0
+docker pull thelisdeep/pii-shield:3.1.1
 # OR from GitHub Container Registry (Enterprise):
-docker pull ghcr.io/pii-shield/pii-shield:3.1.0
+docker pull ghcr.io/pii-shield/pii-shield:3.1.1
 ```
 
 ### Build from Source
@@ -128,6 +128,7 @@ See [CONFIGURATION.md](CONFIGURATION.md) for a full list of environment variable
 - `PII_DISABLE_BIGRAM_CHECK`: Optimize for non-English logs.
 - `PII_CUSTOM_REGEX_LIST`: Custom regex rules for deterministic redaction.
 - `PII_SAFE_REGEX_LIST`: Whitelist regex rules to ignore (matches are returned as-is).
+- `PII_WORKERS`: Sanitize lines on several cores (CLI and sidecar). The output does not change.
 - `PII_MODE=audit`: Dry run. Lines pass through unchanged and what would have been redacted is counted (`piishield_audit_*` metrics), so you can watch real traffic before turning redaction on.
 
 ### Entropy Sensitivity Table (Default Threshold: 3.6)
@@ -146,7 +147,7 @@ You can pipe any log output through PII-Shield to see it in action immediately:
 
 ```bash
 # Emulate a log with a sensitive password
-echo "Error: User password=MySecretPass123! failed login" | docker run -i --rm ghcr.io/pii-shield/pii-shield:3.1.0
+echo "Error: User password=MySecretPass123! failed login" | docker run -i --rm ghcr.io/pii-shield/pii-shield:3.1.1
 
 # Output: Error: User password=[HIDDEN:8f3a11] failed login
 ```

@@ -1,6 +1,8 @@
-# Proof of concept: sanitizing lines on several cores
+# Design note: sanitizing lines on several cores
 
-Status: proof of concept, off by default. Measured on 2026-11-11.
+Status: in the CLI since v3.1.0, off by default. How to set it and when it
+helps: [Several cores](../CONFIGURATION.md#several-cores). This note keeps the
+design and the first measurements, made on 2026-11-11.
 
 ## Question
 
@@ -36,7 +38,8 @@ Other measurements on the mixed corpus:
 | Peak memory (RSS) | 17.0 MiB | 22.8 MiB |
 | One line in, one line out on a quiet stream, median | 75 µs | 138 µs |
 
-So workers cost nothing when there is only one core to use, and a quiet
+So workers cost nothing when there is one full core to use (under a limit of
+a quarter of a core they are about 13% slower), and a quiet
 stream is not held back waiting for a batch to fill.
 
 ## How it works
@@ -87,28 +90,28 @@ By hand, with 4 workers, compared with `main`: file mode and pipe (FIFO)
 mode ended by SIGTERM, and a line over the 10 MiB buffer under a closed fail
 policy. The output was identical in each case.
 
-## Limits, and what is left before this could ship
+## Limits
 
 1. **It only helps above one core.** The chart's default CPU limit for the
    sidecar is 250m. Under a limit of one core or less the workers give
-   nothing. The gain is for a sidecar that is given two or more cores, which
-   today is wasted ("above 1000m there is no gain" in the sizing table).
+   nothing, and well below one core they cost time. The gain is
+   for a sidecar that is given more than one core, which one thread cannot
+   use.
 2. **Memory with very long lines.** The queues are bounded by batch count.
    A batch closes at 64 KiB, but one line can be up to 10 MiB, so many huge
    lines in a row can hold several of them in memory at once, where one
-   thread holds one. The chart's memory limit is 30Mi. The queue needs a
-   bound in bytes before this is safe at that limit.
+   thread holds one. The chart's memory limit is 30Mi. With 9 MB lines
+   in a row the peak was 94 MiB with one worker and 446 MiB with four. A bound in bytes on the queue would fix this; it is not there yet.
 3. **Adaptive threshold.** `PII_ADAPTIVE_THRESHOLD` learns its baseline
    from the first lines in the order they are scanned. With it on,
    `PII_WORKERS` is ignored at start and a log line says so. A config file
    reload that turns it on later is not caught.
 4. **Not measured:** more than 4 cores (the reader is still one thread and
-   becomes the ceiling at some point); a real cgroup CPU limit between one
-   and several cores, as opposed to pinning to one core; throughput in file
-   mode, where the `tail` library hands over one line at a time.
+   becomes the ceiling at some point). In file mode, where the `tail`
+   library hands over one line at a time, the ceiling comes earlier: two
+   workers were faster than four.
 5. **The setting is an environment variable only.** It is not in
-   `CONFIGURATION.md`, `PiiPolicy` or the charts, and the sizing table still
-   describes one thread. The WASM SDKs are not touched: they sanitize one
+   `PiiPolicy` or the charts. The WASM SDKs are not touched: they sanitize one
    call at a time.
 
 ## Try it
