@@ -12,9 +12,9 @@ import "strings"
 //	process.env.DB_PASSWORD           Node.js
 //
 // Only these exact forms count. A default (${DB_PASSWORD:-hunter2}), a pipe
-// or a call can carry the secret itself, and $DB_PASSWORD without braces looks
-// like a password with a symbol in front. The name has to read as words: a
-// random run inside the braces is hidden like any other value.
+// or a call can carry the secret itself. The name has to read as words: a
+// random run inside the braces is hidden like any other value. For a name
+// without braces see isBareReference.
 func (st *configState) referenceLen(s string) int {
 	var name string
 	n := 0
@@ -54,7 +54,34 @@ func (st *configState) referenceLen(s string) int {
 // semicolon after it belongs to the code around it.
 func (st *configState) isReference(val string) bool {
 	val = strings.TrimRight(val, ",;")
-	return val != "" && st.referenceLen(val) == len(val)
+	return val != "" && (st.referenceLen(val) == len(val) || st.isBareReference(val))
+}
+
+// isBareReference reports whether val is a reference without braces:
+//
+//	$DB_PASSWORD    shell
+//	%DB_PASSWORD%   Windows
+//
+// Without braces $WINTER_SUN looks like a password with a symbol in front, so
+// the name has to be in capitals and to say that a secret is in it.
+func (st *configState) isBareReference(val string) bool {
+	name, ok := strings.CutPrefix(val, "$")
+	if !ok {
+		if name, ok = strings.CutPrefix(val, "%"); ok {
+			name, ok = strings.CutSuffix(name, "%")
+		}
+	}
+	if !ok {
+		return false
+	}
+	secret := false
+	for part := range strings.SplitSeq(name, "_") {
+		switch strings.TrimRight(part, "0123456789") {
+		case "PASSWORD", "PASSWD", "PASSPHRASE", "PASS", "PWD", "SECRET", "TOKEN", "KEY", "APIKEY", "CREDENTIAL", "CREDENTIALS":
+			secret = true
+		}
+	}
+	return secret && strings.ToUpper(name) == name && st.readsAsName(name, "_")
 }
 
 // readsAsName reports whether name is made of words and abbreviations joined
