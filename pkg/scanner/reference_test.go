@@ -27,6 +27,14 @@ func TestReferenceAfterSensitiveKeyKept(t *testing.T) {
 		"api_key=process.env.GROQ_API_KEY",
 		"apiKey: process.env.GROQ_API_KEY,",
 		"password = process.env.PASSWORD",
+		"password=$DB_PASSWORD",
+		"password = $DB_PASSWORD",
+		`password: "$DB_PASSWORD2"`,
+		"set PASSWORD=%DB_PASSWORD%",
+		`curl -H "apikey: $API_KEY" https://api.example.com/v1`,
+		`curl -H "Authorization: Bearer $API_TOKEN" https://api.example.com/v1`,
+		"postgres://app:$DB_PASSWORD@db.example.com/orders",
+		"postgres://app:%DB_PASS%@db.example.com/orders",
 		"- name: DB_PASSWORD\n  value: ${DB_PASSWORD}\n",
 	} {
 		if out := st.ScanAndRedactText(line); out != line {
@@ -63,7 +71,19 @@ func TestReferenceLookalikeStillRedacted(t *testing.T) {
 		{`password="{DB_PASSWORD}"`, "DB_PASSWORD"},
 		{"password=process.env.xK9mQ2vLpT", "xK9mQ2vLpT"},
 		// no braces
-		{"password=$DB_PASSWORD", "DB_PASSWORD"},
+		{"password=$WINTER_SUN", "WINTER_SUN"},
+		{"password=$db_password", "db_password"},
+		{"password=$PASSWORD1987", "1987"},
+		{"password=$DB_PASSWORD_1987", "1987"},
+		{"password=$DB_PASSWORDhunter2", "hunter2"},
+		{"password=$DB_PASSWORD-hunter2", "hunter2"},
+		{"password=hunter2$DB_PASSWORD", "hunter2"},
+		{"password=$TOKEN_XKQZJVWP", "XKQZJVWP"},
+		{"password=%DB_PASSWORD", "DB_PASSWORD"},
+		{"password=%WINTER_SUN%", "WINTER_SUN"},
+		{"password=%DB_PASSWORD%hunter2", "hunter2"},
+		{"postgres://app:$WINTER_SUN@db/orders", "WINTER_SUN"},
+		{"postgres://app:hunter2$DB_PASSWORD@db/orders", "hunter2"},
 	} {
 		if out := st.ScanAndRedact(tc.line); strings.Contains(out, tc.secret) {
 			t.Errorf("kept %q: %s", tc.secret, out)
@@ -79,7 +99,7 @@ func TestReferenceCustomRuleWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := NewScanner(cfg)
-	for _, line := range []string{"password=${DB_PASSWORD}", `password: "${DB_PASSWORD}"`, "password = process.env.DB_PASSWORD"} {
+	for _, line := range []string{"password=${DB_PASSWORD}", `password: "${DB_PASSWORD}"`, "password = process.env.DB_PASSWORD", "password=$DB_PASSWORD", "postgres://app:$DB_PASSWORD@db/orders"} {
 		if out := st.ScanAndRedact(line); out == line {
 			t.Errorf("kept: %s", out)
 		}

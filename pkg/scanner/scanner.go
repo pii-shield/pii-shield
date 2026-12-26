@@ -1859,6 +1859,13 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 			}
 		}
 
+		if i > start && r != ' ' && r != '\t' && isSepRune(r) {
+			if end := st.userinfoEnd(segment, start, i); end > 0 {
+				i = end
+				continue
+			}
+		}
+
 		if r == '{' {
 			if from, to, ok := st.keyedReference(segment, start, i, &state); ok {
 				if from > start {
@@ -3777,7 +3784,7 @@ func (st *configState) maskURLParameters(url string, sb *strings.Builder, depth 
 	// so it has to be cut out before anything splits the URL on those.
 	if pwStart, pwEnd, ok := urlPassword(url); ok {
 		sb.WriteString(url[:pwStart])
-		if pw := url[pwStart:pwEnd]; isRedacted(pw) {
+		if pw := url[pwStart:pwEnd]; isRedacted(pw) || st.isReference(pw) && !st.matchesCustomRule(pw) {
 			sb.WriteString(pw)
 		} else if label := matchSignature(pw); label != "" {
 			st.redactWithHMAC(pw, st.entityLabel(label), "signature", sb)
