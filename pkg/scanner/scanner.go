@@ -2899,8 +2899,9 @@ func (st *configState) processClassifiedToken(content, original string, class to
 		}
 	}
 
-	// password: "${DB_PASSWORD}" names a variable and holds no secret.
-	if forcedSensitive && st.isReference(content) {
+	// password: "${DB_PASSWORD}" names a variable and holds no secret. Code
+	// stands without quotes: password = config.db_password.
+	if forcedSensitive && (st.isReference(content) || content == original && st.isCodeValue(content)) {
 		sb.WriteString(original)
 		return
 	}
@@ -4925,6 +4926,11 @@ type segmentState struct {
 	// True if the previous token was a strong secret word (password, token).
 	prevStrongSecretWord bool
 
+	// The key of the last assignment, and whether it was made with '=' or to a
+	// quoted key (see noteAssignment).
+	assignedKey     string
+	assignedByEqual bool
+
 	// True right after an existing [HIDDEN…] marker (see scanSegment).
 	afterMarker bool
 
@@ -5311,6 +5317,12 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			forced = true
 		}
 	}
+	if class.has(hasQuote) && st.isFallbackValue(state, prevClean, trimmed) {
+		forced, schemeCredential = true, true
+	}
+	if class.has(hasEqual | hasColon) {
+		state.noteAssignment(trimmed, prevClean)
+	}
 	// A lone "=" or ":" after any sensitive key carries the force the same
 	// way: "api_key = <value>", "client_secret = <value>" and "key =
 	// <base64>" went by score alone, while "api_key=<value>" was hidden. The
@@ -5357,7 +5369,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
 	} else if (pairLike || state.pendingHashKey) && st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
-		state.pendingAfterCopula && st.isReference(cleanToken) && !st.matchesCustomRule(cleanToken) ||
+		state.pendingAfterCopula && (st.isReference(cleanToken) || !class.has(hasQuote) && st.isCodeValue(trimmed)) && !st.matchesCustomRule(cleanToken) ||
 		!forced && len(trimmed) >= 16 && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
 			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)
