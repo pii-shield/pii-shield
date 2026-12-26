@@ -1862,11 +1862,16 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 		if r == '{' {
 			if from, to, ok := st.keyedReference(segment, start, i, &state); ok {
 				if from > start {
-					st.processAndAppend(segment[start:from], sb, &state, depth)
+					token := segment[start:from]
+					if seenInvalid {
+						token = strings.ToValidUTF8(token, "\uFFFD")
+					}
+					st.processAndAppend(token, sb, &state, depth)
 				}
 				sb.WriteString(segment[from:to])
 				state.valueWritten()
 				i, start = to, to
+				seenInvalid = false
 				continue
 			}
 		}
