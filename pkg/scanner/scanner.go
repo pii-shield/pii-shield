@@ -39,6 +39,7 @@ type Config struct {
 	EntityTypeLabels        bool     // Emit [HIDDEN:<type>:<hash>] instead of [HIDDEN:<hash>]
 	CustomRegexes           []CustomRegexRule
 	SafeRegexes             []CustomRegexRule
+	DisableEntropy          bool           // Hide by rules only: custom regexes, sensitive keys, known formats; see rulesonly.go
 	CombinedCustomRegex     *regexp.Regexp // Optimized "Mega-Regex" (O(1) match)
 	CustomRegexNames        []string       // Names corresponding to CombinedCustomRegex submatches
 }
@@ -500,6 +501,11 @@ func ApplyEnvOverrides(cfg Config) Config {
 		} else {
 			fmt.Fprintf(os.Stderr, "WARNING: PII_MIN_SECRET_LENGTH must be a positive integer <= %d. Using default %d.\n", MaxMinSecretLength, cfg.MinSecretLength)
 		}
+	}
+
+	// Rules only: no value is hidden for looking random
+	if envDisableEntropy := os.Getenv("PII_DISABLE_ENTROPY"); envDisableEntropy != "" {
+		cfg.DisableEntropy = envTruthy(envDisableEntropy)
 	}
 
 	// Load bigram configuration
@@ -1507,7 +1513,7 @@ func (st *configState) ScanAndRedact(logLine string) string {
 	defer bufferPool.Put(sb)
 
 	st.scanLine(logLine, sb, 0)
-	return sb.String()
+	return st.hideLeftover(sb.String())
 }
 
 // ScanAndRedactText redacts text that may span several lines, scanning each
@@ -2518,6 +2524,10 @@ func (st *configState) processBinaryBlob(content string, contextSensitive bool, 
 			return
 		}
 	}
+	if cfg.DisableEntropy {
+		sb.WriteString(content)
+		return
+	}
 	threshold := cfg.EntropyThreshold
 	if contextSensitive {
 		threshold -= 1.3
@@ -2881,6 +2891,12 @@ func (st *configState) processClassifiedToken(content, original string, class to
 		if quoteChar != 0 {
 			sb.WriteByte(quoteChar)
 		}
+		return
+	}
+
+	// What is left is judged by its look: length, shape and score.
+	if cfg.DisableEntropy && !forcedSensitive {
+		sb.WriteString(original)
 		return
 	}
 
@@ -3887,8 +3903,7 @@ func (st *configState) maskURLParameters(url string, sb *strings.Builder, depth 
 					sb.WriteRune('=')
 					st.redactWithHMAC(val, st.entityLabel("key"), "key", sb)
 				} else {
-					score := st.calculateComplexity(val)
-					if score > entropyThreshold && !st.isTraceIDUnderKey(val, key) &&
+					if !st.config.DisableEntropy && st.calculateComplexity(val) > entropyThreshold && !st.isTraceIDUnderKey(val, key) &&
 						(!isPublicID(val) || st.matchesCustomRule(val)) {
 						sb.WriteString(key)
 						sb.WriteRune('=')
@@ -4053,7 +4068,7 @@ func (st *configState) hasSecretPathSegment(path string) bool {
 // written as before, and so is a URL-encoded or dotted segment (a slug, a
 // file name with a content hash), which is a name and not a secret.
 func (st *configState) isSecretPathSegment(seg string) bool {
-	if len(seg) < 20 || len(seg) > 128 {
+	if st.config.DisableEntropy || len(seg) < 20 || len(seg) > 128 {
 		return false
 	}
 	letters, digits := false, false

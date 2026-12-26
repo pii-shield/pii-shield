@@ -100,6 +100,7 @@ PiiPolicy fields and the variables they become:
 | `auditMode` | `PII_MODE=audit` | also turns on metrics on port 9090 and an hourly summary line |
 | `saltSecretKeyRef` / `salt` | `PII_SALT` | prefer the Secret reference |
 | `entropyThreshold` | `PII_ENTROPY_THRESHOLD` | default 3.6 |
+| `disableEntropy` | `PII_DISABLE_ENTROPY` | `true` hides by rules only, default `false` |
 | `confidenceThreshold` | `PII_CONFIDENCE_THRESHOLD` | default 1.0 |
 | `minSecretLength` | `PII_MIN_SECRET_LENGTH` | default 6 |
 | `sensitiveKeys` | `PII_SENSITIVE_KEYS` | replaces the built-in list |
@@ -121,6 +122,7 @@ A value is hidden that should stay (false positive):
 
 - Add a safe rule for that exact shape: `PII_SAFE_REGEX_LIST='[{"pattern":"^RUN-[A-Za-z0-9]{10}$","name":"RunID"}]'`. Safe rules are checked first and win over everything else, so anchor them with `^...$` and keep them narrow.
 - Only if many unrelated tokens are hit, raise `PII_ENTROPY_THRESHOLD` a little (for example 3.6 to 4.0). Then re-check what it lets through.
+- If only named values and known formats should be hidden, `PII_DISABLE_ENTROPY=true`. A secret without a key and without a known format then passes, so add key patterns and custom rules for your own formats first.
 - For logs that are mostly not English, `PII_DISABLE_BIGRAM_CHECK=true`.
 
 A value passes that should be hidden (false negative):

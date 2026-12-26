@@ -57,6 +57,7 @@ type validateResponse struct {
 	SensitiveKeyPatterns int     `json:"sensitiveKeyPatterns"`
 	CustomRegexes        int     `json:"customRegexes"`
 	SafeRegexes          int     `json:"safeRegexes"`
+	DisableEntropy       bool    `json:"disableEntropy"`
 	DisableBigramCheck   bool    `json:"disableBigramCheck"`
 	AdaptiveThreshold    bool    `json:"adaptiveThreshold"`
 	EntityTypeLabels     bool    `json:"entityTypeLabels"`
@@ -109,6 +110,7 @@ func summarize(doc policy.Document) validateResponse {
 		SensitiveKeyPatterns: len(c.SensitiveKeyPatterns),
 		CustomRegexes:        len(c.CustomRegexes),
 		SafeRegexes:          len(c.SafeRegexes),
+		DisableEntropy:       c.DisableEntropy,
 		DisableBigramCheck:   c.DisableBigramCheck,
 		AdaptiveThreshold:    c.AdaptiveThreshold,
 		EntityTypeLabels:     c.EntityTypeLabels,

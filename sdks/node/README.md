@@ -40,6 +40,7 @@ the core scanner default, so redaction matches the CLI for the same config.
 | `salt` | string | HMAC salt for the `[HIDDEN:xxxxxx]` tags. Treat it as a secret: anyone who has it can compute the tag of a guessed value. If unset, each instance draws a random salt, so tags match only within that instance; set the same salt in every process that must produce matching tags. |
 | `minSecretLength` | number | Minimum candidate token length before entropy checks apply. |
 | `sensitiveKeys` | string[] | Key names whose values are always redacted (case-insensitive). Replaces the defaults. |
+| `disableEntropy` | boolean | Hide by rules only: custom regexes, sensitive keys and known formats. A value is no longer hidden for looking random (equivalent to `PII_DISABLE_ENTROPY`). Off by default. |
 | `disableBigramCheck` | boolean | Disable English bigram analysis (useful for non-English logs). |
 | `adaptiveThreshold` | boolean | Enable the **experimental** statistical adaptive-threshold mode. |
 | `entityTypeLabels` | boolean | Emit `[HIDDEN:<type>:<hash>]` markers, where `<type>` names the detector that fired: `card`, `key`, `context`, `url`, `regex`, `entropy`, or one of the issuer-format detectors `aws-key`, `gcp-key`, `github-token`, `slack-token`, `stripe-key`, `jwt`, `telegram-bot-token`, and `private-key` (a PEM private-key framing line). A named custom rule uses its own name. Off by default; the hash is unchanged. |

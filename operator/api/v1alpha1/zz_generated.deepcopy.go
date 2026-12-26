@@ -93,6 +93,11 @@ func (in *PiiPolicySpec) DeepCopyInto(out *PiiPolicySpec) {
 		*out = new(v1.SecretKeySelector)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.DisableEntropy != nil {
+		in, out := &in.DisableEntropy, &out.DisableEntropy
+		*out = new(bool)
+		**out = **in
+	}
 	if in.SensitiveKeys != nil {
 		in, out := &in.SensitiveKeys, &out.SensitiveKeys
 		*out = make([]string, len(*in))

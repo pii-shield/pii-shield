@@ -217,6 +217,7 @@
       keys: h('textarea', { class: 'mono' }, (content.sensitive_keys || []).join('\n')),
       keyPatterns: h('textarea', { class: 'mono' }, (content.sensitive_key_patterns || []).join('\n')),
       custom: h('div', { class: 'rules' }), safe: h('div', { class: 'rules' }),
+      rulesOnly: h('input', { type: 'checkbox', checked: !!content.disable_entropy }),
       bigram: h('input', { type: 'checkbox', checked: !!content.disable_bigram_check }),
       adaptive: h('input', { type: 'checkbox', checked: !!content.adaptive_threshold }),
       labels: h('input', { type: 'checkbox', checked: !!content.entity_type_labels }),
@@ -235,6 +236,7 @@
       const kp = linesOf(f.keyPatterns.value); if (kp.length) d.sensitive_key_patterns = kp;
       const cr = readRules(f.custom); if (cr.length) d.custom_regexes = cr;
       const sr = readRules(f.safe); if (sr.length) d.safe_regexes = sr;
+      if (f.rulesOnly.checked) d.disable_entropy = true;
       if (f.bigram.checked) d.disable_bigram_check = true;
       if (f.adaptive.checked) d.adaptive_threshold = true;
       if (f.labels.checked) d.entity_type_labels = true;
@@ -251,7 +253,7 @@
             h('div', null, h('label', null, 'Min secret length ', h('span', { class: 'hint' }, 'default 6')), f.minLen)),
           h('label', null, 'Sensitive keys ', h('span', { class: 'hint' }, 'one per line; replaces the default list')), f.keys,
           h('label', null, 'Sensitive key patterns ', h('span', { class: 'hint' }, 'regexes matched against keys, one per line')), f.keyPatterns,
-          h('div', { class: 'checks' }, h('label', null, f.bigram, 'Disable bigram check (non-English logs)'), h('label', null, f.adaptive, 'Adaptive threshold'), h('label', null, f.labels, 'Entity type labels'))),
+          h('div', { class: 'checks' }, h('label', null, f.rulesOnly, 'Rules only (hide nothing for looking random)'), h('label', null, f.bigram, 'Disable bigram check (non-English logs)'), h('label', null, f.adaptive, 'Adaptive threshold'), h('label', null, f.labels, 'Entity type labels'))),
         h('div', null,
           h('label', null, 'Custom rules ', h('span', { class: 'hint' }, 'a match is hidden')), f.custom,
           h('button', { type: 'button', onclick: () => { addCustom(); } }, '+ rule'),

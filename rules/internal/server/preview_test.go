@@ -40,7 +40,7 @@ func TestValidateDraft(t *testing.T) {
 	// An accepted draft comes back with the effective settings: the defaults
 	// the sidecar fills in, and the counts of what the draft spelled out.
 	code, _, body, raw = do(t, ts, call{method: "POST", path: base + "/validate", token: admin,
-		body: `{"content": {"sensitive_keys": ["geheim", "clave"], "custom_regexes": [{"name": "tx", "pattern": "^TX-\\d{6}$"}], "min_secret_length": 8}}`})
+		body: `{"content": {"sensitive_keys": ["geheim", "clave"], "custom_regexes": [{"name": "tx", "pattern": "^TX-\\d{6}$"}], "min_secret_length": 8, "disable_entropy": true}}`})
 	if code != 200 {
 		t.Fatalf("validate: %d %s", code, raw)
 	}
@@ -48,7 +48,7 @@ func TestValidateDraft(t *testing.T) {
 	want := map[string]any{
 		"ok": true, "entropyThreshold": def.EntropyThreshold, "confidenceThreshold": def.ConfidenceThreshold,
 		"minSecretLength": float64(8), "sensitiveKeys": float64(2), "customRegexes": float64(1), "safeRegexes": float64(0),
-		"sensitiveKeyPatterns": float64(0), "disableBigramCheck": false, "adaptiveThreshold": false, "entityTypeLabels": false,
+		"sensitiveKeyPatterns": float64(0), "disableEntropy": true, "disableBigramCheck": false, "adaptiveThreshold": false, "entityTypeLabels": false,
 	}
 	for k, v := range want {
 		if body[k] != v {

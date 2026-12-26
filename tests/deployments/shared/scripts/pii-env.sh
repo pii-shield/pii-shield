@@ -4,6 +4,7 @@ pii_env_names=(
   PII_SALT
   PII_REQUIRE_STRONG_SALT
   PII_ENTROPY_THRESHOLD
+  PII_DISABLE_ENTROPY
   PII_CONFIDENCE_THRESHOLD
   PII_MIN_SECRET_LENGTH
   PII_SENSITIVE_KEYS
@@ -75,6 +76,9 @@ prepare_pii_env_args() {
           ;;
         PII_ENTROPY_THRESHOLD)
           pii_helm_env_args+=(--set-string "piiConfig.entropyThreshold=$(helm_escape_set_value "${value}")")
+          ;;
+        PII_DISABLE_ENTROPY)
+          pii_helm_env_args+=(--set-string "piiConfig.disableEntropy=$(helm_escape_set_value "${value}")")
           ;;
         PII_MIN_SECRET_LENGTH)
           pii_helm_env_args+=(--set-string "piiConfig.minSecretLength=$(helm_escape_set_value "${value}")")
@@ -168,6 +172,7 @@ PII variable controls:
   PII_SALT=manual-test-salt-12345
   PII_REQUIRE_STRONG_SALT=true
   PII_ENTROPY_THRESHOLD=3.6
+  PII_DISABLE_ENTROPY=false
   PII_CONFIDENCE_THRESHOLD=1.0
   PII_MIN_SECRET_LENGTH=6
   PII_SENSITIVE_KEYS=password,secret,token,key,api_key

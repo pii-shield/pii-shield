@@ -14,6 +14,7 @@ func TestParsePolicyJSON_AppliesFieldsOverDefaults(t *testing.T) {
 		"confidence_score": 1.1,
 		"min_secret_length": 8,
 		"sensitive_keys": [" Geheim ", "clave"],
+		"disable_entropy": true,
 		"disable_bigram_check": true,
 		"adaptive_threshold": true,
 		"entity_type_labels": true,
@@ -33,7 +34,7 @@ func TestParsePolicyJSON_AppliesFieldsOverDefaults(t *testing.T) {
 	if got := strings.Join(cfg.SensitiveKeys, ","); got != "geheim,clave" {
 		t.Errorf("sensitive keys = %q, want normalized geheim,clave", got)
 	}
-	if !cfg.DisableBigramCheck || !cfg.AdaptiveThreshold || !cfg.EntityTypeLabels {
+	if !cfg.DisableEntropy || !cfg.DisableBigramCheck || !cfg.AdaptiveThreshold || !cfg.EntityTypeLabels {
 		t.Errorf("bool fields not applied: %+v", cfg)
 	}
 	if len(cfg.SensitiveKeyPatterns) != 1 || len(cfg.CustomRegexes) != 1 || len(cfg.SafeRegexes) != 1 {

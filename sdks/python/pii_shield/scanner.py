@@ -15,6 +15,8 @@ class PiiShieldConfig:
     min_secret_length: Optional[int] = None
     # Key names whose values are always redacted (case-insensitive). Replaces the defaults.
     sensitive_keys: Optional[List[str]] = None
+    # Hide by rules only (custom regexes, sensitive keys, known formats), never for looking random.
+    disable_entropy: Optional[bool] = None
     # Disable English bigram analysis (useful for non-English logs).
     disable_bigram_check: Optional[bool] = None
     # Enable experimental statistical adaptive-threshold mode.
@@ -84,6 +86,8 @@ class PiiShield:
             cfg_dict["min_secret_length"] = self.config.min_secret_length
         if self.config.sensitive_keys is not None:
             cfg_dict["sensitive_keys"] = self.config.sensitive_keys
+        if self.config.disable_entropy is not None:
+            cfg_dict["disable_entropy"] = self.config.disable_entropy
         if self.config.disable_bigram_check is not None:
             cfg_dict["disable_bigram_check"] = self.config.disable_bigram_check
         if self.config.adaptive_threshold is not None:

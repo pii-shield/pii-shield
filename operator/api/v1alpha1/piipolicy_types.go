@@ -47,8 +47,8 @@ type RegexRule struct {
 // Only rules are accepted from the source: entropy_threshold,
 // confidence_score, min_secret_length, sensitive_keys,
 // sensitive_key_patterns, custom_regexes, safe_regexes,
-// disable_bigram_check, adaptive_threshold, entity_type_labels and
-// revision. A salt or fail_policy in the file is ignored; injectionMode,
+// disable_entropy, disable_bigram_check, adaptive_threshold,
+// entity_type_labels and revision. A salt or fail_policy in the file is ignored; injectionMode,
 // logPath and resources are pod settings and cannot come from outside.
 // When the source is unreachable or serves an invalid file, the last good
 // copy stays in use and the RemoteSynced condition says why.
@@ -144,6 +144,12 @@ type PiiPolicySpec struct {
 	// Exported to the sidecar as PII_ENTROPY_THRESHOLD.
 	// +optional
 	EntropyThreshold float32 `json:"entropyThreshold,omitempty"`
+
+	// DisableEntropy hides by rules only: custom regexes, sensitive keys and
+	// known formats. A value is no longer hidden for looking random.
+	// Exported to the sidecar as PII_DISABLE_ENTROPY.
+	// +optional
+	DisableEntropy *bool `json:"disableEntropy,omitempty"`
 
 	// MinSecretLength is the minimum token length considered a secret.
 	// Exported to the sidecar as PII_MIN_SECRET_LENGTH.

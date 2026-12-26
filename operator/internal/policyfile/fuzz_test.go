@@ -25,7 +25,7 @@ func FuzzParse(f *testing.F) {
 		`{"revision":"7","entropy_threshold":4.2,"confidence_score":1.5,"min_secret_length":8}`,
 		`{"sensitive_keys":["Session"," Card "],"sensitive_key_patterns":["^x-.*-token$"]}`,
 		`{"custom_regexes":[{"name":"tx","pattern":"^TX-\\d+$"}],"safe_regexes":[{"pattern":"^build-\\d+$"}]}`,
-		`{"disable_bigram_check":true,"adaptive_threshold":false,"entity_type_labels":true}`,
+		`{"disable_entropy":true,"disable_bigram_check":true,"adaptive_threshold":false,"entity_type_labels":true}`,
 		`{"salt":"from-the-file","fail_policy":"closed"}`,
 		`{"entropy_threshold":-1}`,
 		`{"confidence_score":-0.5}`,

@@ -19,6 +19,7 @@ Set `PII_REQUIRE_STRONG_SALT=true` in production if you want startup to fail ins
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `PII_ENTROPY_THRESHOLD` | Shannon entropy threshold (3.0 - 8.0). Higher = fewer false positives, but might miss simple passwords. | `3.6` |
+| `PII_DISABLE_ENTROPY` | Set to `true` to hide by rules only: a value is no longer hidden for looking random. See [Rules only](#rules-only). | `false` |
 | `PII_CONFIDENCE_THRESHOLD` | Multiplier applied to the effective entropy threshold. Values above `1.2` also restrict credit-card (Luhn) matches to lines containing card context words (`card`, `cc`, `pan`, `visa`), and let long padded base64 blobs through instead of redacting them. | `1.0` |
 | `PII_MIN_SECRET_LENGTH` | Minimum length of a string to be considered a candidate token. | `6` |
 | `PII_SENSITIVE_KEYS` | Comma-separated list of keys to *always* redact values for (case-insensitive, substring match). **Replaces** the default list instead of extending it. Two exceptions to the substring match: a key that describes tokens instead of holding one (`prompt_tokens`, `max_tokens`, `token_type`), and a key where `auth`, `key`, `pass` or `sign` is only part of an ordinary word (`author`, `keyboard`, `bypass`, `assigned`). Neither is forced unless it is listed here by its full name; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). | `pass,secret,token,key,cvv,cvc,auth,sign,password,passwd,api_key,apikey,access_token,client_secret,aws_access_key_id,aws_secret_access_key,gcp_credentials,slack_token,密码,口令,密钥,令牌,パスワード` (the last five are the Chinese and Japanese words for password, passphrase, secret key, token and password) |
@@ -41,6 +42,17 @@ Set `PII_REQUIRE_STRONG_SALT=true` in production if you want startup to fail ins
 > [!WARNING]
 > **Base64 payloads are redacted by default.** A token longer than 64 characters that ends in `=` padding and holds nothing but base64 characters is treated as a payload and hidden. Up to 2.2.4 it was skipped, so encoded tokens, keys and documents passed through in the clear. If your logs carry benign base64 — thumbnails, protobuf frames, tracing payloads — those lines are now redacted too; framing around the blob is kept, so `src=data:image/png;base64,<blob>` keeps its prefix and loses only the payload. Set `PII_CONFIDENCE_THRESHOLD` above `1.2` to restore the old pass-through. A blob under a sensitive key was already redacted and is unaffected either way.
 
+### Rules only
+
+With `PII_DISABLE_ENTROPY=true` every hidden value has a reason you can name. These still hide a value:
+
+- your custom rules (`PII_CUSTOM_REGEX_LIST`);
+- a sensitive key in front of it: `password=`, `"api_key": "…"`, `Authorization:`, a password in a URL, a Kubernetes `name`/`value` pair;
+- a known format: the issuer formats (AWS, Google, GitHub, Slack, Stripe, Telegram, JWT), also inside a URL or a longer word, and the body of a PEM private key;
+- cards, telephone numbers, e-mail addresses, and identity numbers, dates of birth and one-time codes under their keys.
+
+Nothing else is hidden. `session 8Kd02mQxZ7pLw4Rt started`, `x="8Kd02mQxZ7pLw4Rt"`, `curl -u lena:8Kd02mQxZ7pLw4Rt`, a random segment of a URL path and a long base64 payload are written as they are. `PII_ENTROPY_THRESHOLD`, `PII_ADAPTIVE_THRESHOLD` and the bigram settings no longer decide whether a value is hidden. Before you turn it on, add a key pattern or a custom rule for every secret format of your own, and compare both modes on real lines with `PII_MODE=audit`.
+
 ## Advanced Features
 
 | Variable | Description | Default |
@@ -55,7 +67,7 @@ Set `PII_REQUIRE_STRONG_SALT=true` in production if you want startup to fail ins
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `PII_CONFIG_FILE` | Path to a JSON policy file with the scanner rules, in the same format the SDKs pass to `init_config`: `entropy_threshold`, `confidence_score`, `min_secret_length`, `sensitive_keys`, `sensitive_key_patterns`, `custom_regexes`, `safe_regexes`, `disable_bigram_check`, `adaptive_threshold`, `entity_type_labels`, plus an informational `revision`. The file is read before the first line and re-read whenever it changes, and the new rules apply to the next line without a restart, so a ConfigMap mounted into the pod (or a rule server, see the operator docs) can change the rules of a running sidecar. A file that is missing is logged once and waited for; the scanner runs on the environment meanwhile. | _(unset)_ |
+| `PII_CONFIG_FILE` | Path to a JSON policy file with the scanner rules, in the same format the SDKs pass to `init_config`: `entropy_threshold`, `confidence_score`, `min_secret_length`, `sensitive_keys`, `sensitive_key_patterns`, `custom_regexes`, `safe_regexes`, `disable_entropy`, `disable_bigram_check`, `adaptive_threshold`, `entity_type_labels`, plus an informational `revision`. The file is read before the first line and re-read whenever it changes, and the new rules apply to the next line without a restart, so a ConfigMap mounted into the pod (or a rule server, see the operator docs) can change the rules of a running sidecar. A file that is missing is logged once and waited for; the scanner runs on the environment meanwhile. | _(unset)_ |
 | `PII_CONFIG_RELOAD_SECONDS` | How often the file is checked for a change (its modification time and size; the kubelet's atomic ConfigMap update is seen as a change). `0` reads the file once at start and never again. Invalid values fall back to the default. | `10` |
 
 Three rules keep the file from surprising a running process:

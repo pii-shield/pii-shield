@@ -72,6 +72,12 @@ spec:
                   - pattern
                   type: object
                 type: array
+              disableEntropy:
+                description: |-
+                  DisableEntropy hides by rules only: custom regexes, sensitive keys and
+                  known formats. A value is no longer hidden for looking random.
+                  Exported to the sidecar as PII_DISABLE_ENTROPY.
+                type: boolean
               entropyThreshold:
                 description: |-
                   EntropyThreshold overrides the scanner entropy threshold.

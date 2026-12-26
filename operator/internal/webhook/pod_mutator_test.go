@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -286,6 +287,7 @@ func TestBuildSidecarPassesScannerEnv(t *testing.T) {
 			ConfidenceThreshold:  0.8,
 			Salt:                 "0123456789abcdef",
 			EntropyThreshold:     4.5,
+			DisableEntropy:       ptr.To(true),
 			MinSecretLength:      12,
 			SensitiveKeys:        []string{"token", "secret"},
 			SensitiveKeyPatterns: []string{"^x_api_.*"},
@@ -303,6 +305,7 @@ func TestBuildSidecarPassesScannerEnv(t *testing.T) {
 	assert.Equal(t, "closed", got["PII_FAIL_POLICY"])
 	assert.Equal(t, "0.8", got["PII_CONFIDENCE_THRESHOLD"])
 	assert.Equal(t, "4.5", got["PII_ENTROPY_THRESHOLD"])
+	assert.Equal(t, "true", got["PII_DISABLE_ENTROPY"])
 	assert.Equal(t, "12", got["PII_MIN_SECRET_LENGTH"])
 	assert.Equal(t, "token,secret", got["PII_SENSITIVE_KEYS"])
 	assert.Equal(t, "^x_api_.*", got["PII_SENSITIVE_KEY_PATTERNS"])

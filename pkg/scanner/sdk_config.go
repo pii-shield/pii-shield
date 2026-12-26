@@ -17,6 +17,7 @@ type SDKConfig struct {
 	SensitiveKeys        []string            `json:"sensitive_keys"`
 	DisableBigramCheck   *bool               `json:"disable_bigram_check"`
 	AdaptiveThreshold    *bool               `json:"adaptive_threshold"`
+	DisableEntropy       *bool               `json:"disable_entropy"`
 	EntityTypeLabels     *bool               `json:"entity_type_labels"`
 	SensitiveKeyPatterns []string            `json:"sensitive_key_patterns"`
 	CustomRegexes        []CustomRegexConfig `json:"custom_regexes"`
@@ -74,6 +75,9 @@ func ConfigFromSDKJSON(b []byte) Config {
 	}
 	if sdk.AdaptiveThreshold != nil {
 		cfg.AdaptiveThreshold = *sdk.AdaptiveThreshold
+	}
+	if sdk.DisableEntropy != nil {
+		cfg.DisableEntropy = *sdk.DisableEntropy
 	}
 	if sdk.EntityTypeLabels != nil {
 		cfg.EntityTypeLabels = *sdk.EntityTypeLabels

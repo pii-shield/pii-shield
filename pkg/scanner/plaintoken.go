@@ -101,6 +101,6 @@ func (st *configState) isPlainNumber(token string, depth int) bool {
 // scoresAsPlain reports whether a token without words to split is too short
 // to be scored or scores under the threshold.
 func (st *configState) scoresAsPlain(token string) bool {
-	return len(token) < st.config.MinSecretLength ||
+	return st.config.DisableEntropy || len(token) < st.config.MinSecretLength ||
 		st.calculateRawComplexity(token) <= st.config.EntropyThreshold*st.config.ConfidenceThreshold
 }

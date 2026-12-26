@@ -314,7 +314,7 @@ The rule set is the SDK `init_config` JSON, the same file the sidecar reads
 from `PII_CONFIG_FILE` and the operator renders into the policy ConfigMap:
 `entropy_threshold`, `confidence_score`, `min_secret_length`,
 `sensitive_keys`, `sensitive_key_patterns`, `custom_regexes`,
-`safe_regexes`, `disable_bigram_check`, `adaptive_threshold`,
+`safe_regexes`, `disable_entropy`, `disable_bigram_check`, `adaptive_threshold`,
 `entity_type_labels`. Every version is validated whole with the scanner's
 own parser, so a set the server accepts is a set every sidecar accepts; a
 `salt` or a `fail_policy` is refused, they are settings of the pod, not

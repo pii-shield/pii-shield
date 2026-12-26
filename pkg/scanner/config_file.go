@@ -82,6 +82,9 @@ func ParsePolicyJSON(b []byte) (Config, string, error) {
 	if pf.AdaptiveThreshold != nil {
 		cfg.AdaptiveThreshold = *pf.AdaptiveThreshold
 	}
+	if pf.DisableEntropy != nil {
+		cfg.DisableEntropy = *pf.DisableEntropy
+	}
 	if pf.EntityTypeLabels != nil {
 		cfg.EntityTypeLabels = *pf.EntityTypeLabels
 	}
