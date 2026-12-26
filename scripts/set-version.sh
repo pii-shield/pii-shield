@@ -41,6 +41,7 @@ FILES=(
   deploy/rules-server/compose.yaml
   deploy/rules-server/.env.example
   tests/deployments/docker-ghcr/README.md
+  skills/pii-shield-setup/SKILL.md
 )
 
 # Emit the file with VERSION stamped in. Patterns are anchored so only the
@@ -62,7 +63,7 @@ transform() {
     */sdks/python/pyproject.toml)
       # [project] version, anchored at column 0 (dependency pins are indented).
       sed -E "s|^version = \"[^\"]*\"|version = \"${VERSION}\"|" "$file" ;;
-    */docs/application-readiness.md|*/tests/deployments/docker-ghcr/README.md)
+    */docs/application-readiness.md|*/tests/deployments/docker-ghcr/README.md|*/skills/pii-shield-setup/SKILL.md)
       # Docker image tags in usage examples (thelisdeep/pii-shield:X.Y.Z,
       # ghcr.io/pii-shield/pii-shield:X.Y.Z).
       sed -E "s|(pii-shield):[0-9][0-9A-Za-z.-]*|\1:${VERSION}|g" "$file" ;;
