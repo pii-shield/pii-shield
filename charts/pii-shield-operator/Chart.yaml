@@ -4,9 +4,9 @@ description: A Kubernetes Operator for automatic PII (Personally Identifiable In
 
 type: application
 
-version: 3.0.0
+version: 3.1.0
 
-appVersion: "3.0.0"
+appVersion: "3.1.0"
 
 home: https://github.com/pii-shield/pii-shield
 sources:
