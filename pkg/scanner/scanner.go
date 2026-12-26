@@ -2204,7 +2204,7 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 		// instead; the URL in it is then a token of its own and still reaches
 		// this branch. A value under a sensitive key is hidden whole further
 		// down, as before.
-		if isQuotedPhrase(rawToken) {
+		if isQuotedText(rawToken) {
 			if forcedSensitive {
 				st.processSingleToken(trimQuotes(rawToken), rawToken, true, contextSensitive, isValuePos, sb)
 				return false
@@ -2218,12 +2218,12 @@ func (st *configState) processTokenClass(rawToken string, class tokenClass, forc
 		// compact JSON ("command":"curl ... https://...") or logfmt
 		// (msg="fetched https://... with <key>"). Split the key off, so the
 		// value reaches the check above, under its key's sensitivity.
-		if k, _, ok := splitCompactPair(rawToken); ok && isQuotedPhrase(rawToken[len(k)+3:]) {
+		if k, _, ok := splitCompactPair(rawToken); ok && isQuotedText(rawToken[len(k)+3:]) {
 			sb.WriteString(rawToken[:len(k)+3])
 			st.processTokenLogic(rawToken[len(k)+3:], st.isSensitiveKey(k) || overrideSensitivity, false, true, true, false, sb, depth+1)
 			return false
 		}
-		if eq := strings.IndexByte(rawToken, '='); eq > 0 && !strings.ContainsAny(rawToken[:eq], "\"' :/?&") && isQuotedPhrase(rawToken[eq+1:]) {
+		if eq := strings.IndexByte(rawToken, '='); eq > 0 && !strings.ContainsAny(rawToken[:eq], "\"' :/?&") && isQuotedText(rawToken[eq+1:]) {
 			sb.WriteString(rawToken[:eq+1])
 			st.processTokenLogic(rawToken[eq+1:], st.isSensitiveKey(rawToken[:eq]) || overrideSensitivity, false, true, false, false, sb, depth+1)
 			return false
@@ -2627,6 +2627,44 @@ func isQuotedPhrase(s string) bool {
 	}
 	inner := s[1 : len(s)-1]
 	return strings.ContainsAny(inner, " \t") && strings.IndexByte(inner, s[0]) < 0 && !startsWithProductToken(inner)
+}
+
+// isQuotedText reports whether the quoted string s with a URL in it is more
+// than that URL and has to be scanned piece by piece: a phrase, or a
+// connection string with settings after an address.
+//
+//	"Endpoint=sb://acme.example.net/;SharedAccessKey=..."
+//	"jdbc:sqlserver://db:1433;user=app;password=..."
+//
+// A URL with a query is left to the URL handling.
+func isQuotedText(s string) bool {
+	if isQuotedPhrase(s) {
+		return true
+	}
+	if !isBalancedQuoted(s) {
+		return false
+	}
+	inner := s[1 : len(s)-1]
+	if strings.IndexByte(inner, ';') < 0 || strings.IndexByte(inner, s[0]) >= 0 || strings.IndexByte(inner, '?') >= 0 {
+		return false
+	}
+	for part := range strings.SplitSeq(inner, ";") {
+		if eq := strings.IndexByte(part, '='); eq > 0 && isFieldNameBytes(part[:eq]) {
+			return true
+		}
+	}
+	return false
+}
+
+// isFieldNameBytes reports whether s is made of letters, digits, '_', '-' and
+// '.' only.
+func isFieldNameBytes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isAlnumByte(s[i]) && !isKeySeparator(s[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // hasQueryShape reports whether token has a '?' with an '=' somewhere after
@@ -3514,7 +3552,7 @@ func (st *configState) isSensitiveKey(key string) bool {
 
 		// Safety check: High entropy strings (likely secrets) should not be treated as keys
 		// even if they contain the word "secret" or "key".
-		if len(key) > 15 && st.calculateComplexity(key) > st.config.EntropyThreshold && !st.isWordsSecretName(k) {
+		if len(key) > 15 && st.calculateComplexity(key) > st.config.EntropyThreshold && !st.isWordsSecretName(k) && !endsInSecretWords(key) {
 			return false
 		}
 		// A key that describes tokens (prompt_tokens, token_type) holds no
