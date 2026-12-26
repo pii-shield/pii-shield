@@ -4926,6 +4926,11 @@ type segmentState struct {
 	// True if the previous token was a strong secret word (password, token).
 	prevStrongSecretWord bool
 
+	// The key of the last assignment, and whether it was made with '=' or to a
+	// quoted key (see noteAssignment).
+	assignedKey     string
+	assignedByEqual bool
+
 	// True right after an existing [HIDDEN…] marker (see scanSegment).
 	afterMarker bool
 
@@ -5311,6 +5316,12 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 		if len(core) >= st.config.MinSecretLength && looksLikeSecretWord(core) {
 			forced = true
 		}
+	}
+	if class.has(hasQuote) && st.isFallbackValue(state, prevClean, trimmed) {
+		forced, schemeCredential = true, true
+	}
+	if class.has(hasEqual | hasColon) {
+		state.noteAssignment(trimmed, prevClean)
 	}
 	// A lone "=" or ":" after any sensitive key carries the force the same
 	// way: "api_key = <value>", "client_secret = <value>" and "key =
