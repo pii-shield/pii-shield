@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -367,7 +368,7 @@ func streamPipeOnce(path string, metricsEnabled bool, failPolicy string, out io.
 var inputPairs scanner.PairFollower
 
 func processLine(text string, metricsEnabled bool, failPolicy string, out io.Writer) {
-	processInput(inputLine{text, inputPairs.Next(text)}, metricsEnabled, failPolicy, out)
+	processInput(inputLine{text, inputPairs.Next(strings.TrimSuffix(text, "\r"))}, metricsEnabled, failPolicy, out)
 }
 
 // inputLine is one line of the input. namedValue is what PairFollower.Next
@@ -426,12 +427,18 @@ func sanitizeLine(in inputLine, metricsEnabled bool, failPolicy string) (line st
 		stats.recordLine(len(text))
 	}
 
-	// Core logic
+	// Core logic. A file with CRLF line endings leaves a "\r" on every line
+	// (stdin and pipes are read without it). It is not part of the last word,
+	// so the scanner does not see it and it is written back as it was.
+	body, crlf := strings.CutSuffix(text, "\r")
 	var cleaned string
 	if in.namedValue {
-		cleaned = scanner.ScanAndRedactNamedValue(text)
+		cleaned = scanner.ScanAndRedactNamedValue(body)
 	} else {
-		cleaned = scanner.ScanAndRedact(text)
+		cleaned = scanner.ScanAndRedact(body)
+	}
+	if crlf {
+		cleaned += "\r"
 	}
 
 	if metricsEnabled {
