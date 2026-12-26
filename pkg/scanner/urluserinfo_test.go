@@ -51,6 +51,8 @@ func TestSeparatorOutsideURLPassword(t *testing.T) {
 		"see http://db:5432, then http://cache:6379",
 		"hosts (http://db:5432),(http://cache:6379)",
 		"http://[::1]:8080/health, ok",
+		"http://db:main,cache ready",
+		"http://db:main,cache",
 	} {
 		if out := ScanAndRedact(line); out != line {
 			t.Errorf("%q changed: %q", line, out)
