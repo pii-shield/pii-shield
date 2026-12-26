@@ -109,3 +109,25 @@ func TestPatternNamesLongKey(t *testing.T) {
 		}
 	}
 }
+
+func TestIsWrittenAsName(t *testing.T) {
+	for key, want := range map[string]bool{
+		"LAUNCHDARKLY_KEY":       true,
+		"launch-darkly.key2":     true,
+		"launchDarklySdkKey":     true,
+		"LAUNCHDARKLY_SDK_KEY_2": true,
+
+		"":                                  false,
+		"launchdarklykey":                   false, // one word
+		"LAUNCHDARKLY_KEY123":               false, // more than two digits
+		"launch__key":                       false, // an empty word
+		"LAunch_KEY":                        false, // mixed case
+		"kXqWzRt_key":                       false, // joined words too short
+		"L4UNCH_KEY":                        false, // a digit inside a word
+		strings.Repeat("name_", 30) + "key": false, // longer than maxKeyNameLen
+	} {
+		if got := isWrittenAsName(key); got != want {
+			t.Errorf("isWrittenAsName(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
