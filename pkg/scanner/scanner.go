@@ -2899,8 +2899,9 @@ func (st *configState) processClassifiedToken(content, original string, class to
 		}
 	}
 
-	// password: "${DB_PASSWORD}" names a variable and holds no secret.
-	if forcedSensitive && st.isReference(content) {
+	// password: "${DB_PASSWORD}" names a variable and holds no secret. Code
+	// stands without quotes: password = config.db_password.
+	if forcedSensitive && (st.isReference(content) || content == original && st.isCodeValue(content)) {
 		sb.WriteString(original)
 		return
 	}
@@ -5357,7 +5358,7 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 	if afterMarker && strings.HasPrefix(trimmed, "&") && !strings.Contains(trimmed, "=") {
 		sb.WriteString(token)
 	} else if (pairLike || state.pendingHashKey) && st.isShortHashUnderHashKey(trimmed, state.pendingHashKey) ||
-		state.pendingAfterCopula && st.isReference(cleanToken) && !st.matchesCustomRule(cleanToken) ||
+		state.pendingAfterCopula && (st.isReference(cleanToken) || !class.has(hasQuote) && st.isCodeValue(trimmed)) && !st.matchesCustomRule(cleanToken) ||
 		!forced && len(trimmed) >= 16 && (st.isTraceIDUnderKey(trimmed, state.pendingPairKey) ||
 			isContentDigest(trimmed, state.pendingPairKey) && !st.matchesCustomRule(trimmed)) {
 		sb.WriteString(token)
