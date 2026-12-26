@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Line sharding (proof of concept, off by default; see
+// Line sharding (off by default; see "Several cores" in CONFIGURATION.md and
 // docs/poc-line-sharding.md). The scanner works on one line at a time and
 // keeps nothing between lines, so lines can be sanitized on several cores as
 // long as they are written out in the order they were read.

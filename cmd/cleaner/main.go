@@ -133,7 +133,7 @@ func main() {
 		failPolicy = "open" // Start with fail-open by default
 	}
 
-	// Line sharding (proof of concept, parallel.go): PII_WORKERS above 1
+	// Line sharding (parallel.go): PII_WORKERS above 1
 	// sanitizes lines on that many goroutines and keeps the output in input
 	// order. Unset, every line is sanitized by the reader as before.
 	workers, ok := parseWorkers(os.Getenv("PII_WORKERS"))

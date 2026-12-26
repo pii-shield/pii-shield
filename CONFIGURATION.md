@@ -102,6 +102,34 @@ See `docs/sidecar-failure-modes.md` for production failure-mode guidance.
 |----------|-------------|---------|
 | `PII_OUTPUT_FLUSH_INTERVAL` | Sanitized lines are collected in a 64 KiB buffer and written out when it fills, every this Go duration (e.g. `50ms`, `1s`), right after a `[PII_SHIELD_DROP: …]` or `[PII_SHIELD_WARN: …]` marker, and on shutdown. Set to `0` to write every line as soon as it is sanitized (one `write` per line, 15–25% slower on a busy stream). Invalid values fall back to the default. | `50ms` |
 
+## Several cores
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `PII_WORKERS` | How many lines the CLI and the sidecar sanitize at the same time: a number, or `auto` for one per CPU the process may use. The output is the same for every value, in the same order. An invalid value is logged and `1` is used; the maximum is `256`. Read once at start. | `1` |
+
+Set it when one core is not enough for your logs **and** the process may use more than one. 813,000 lines (72 MiB) through stdin in a container, median of 3 runs on an Apple silicon Mac:
+
+| CPU limit | `1` (default) | `2` | `4` | `auto` |
+|-----------|---------------|-----|-----|--------|
+| 0.25 (chart default) | 57.4 s | 65.2 s | 64.8 s | 65.7 s |
+| 1 | 4.7 s | 4.7 s | 4.7 s | 4.7 s |
+| 1.5 | 4.7 s | 3.1 s | 3.2 s | 3.2 s |
+| 2 | 4.7 s | 2.4 s | 2.4 s | 2.4 s |
+| 4 | 4.7 s | 2.5 s | 1.5 s | 1.5 s |
+
+- **Limit of one core or less:** leave it unset. There is nothing to gain, and at 0.25 of a core workers were about 13% slower. `auto` does not protect you here: under a small limit it still starts two workers on a machine with several cores.
+- **Limit above one core, reading stdin:** use the limit rounded up, or `auto`.
+- **Reading a log file (`--watch-file`):** use `2`. The same lines took 7.4 s with one worker, 3.0 s with two and 4.4 s with four (on the Mac itself, no CPU limit): the file is read by one thread, and more workers wait for it.
+- **No limit, next to an application:** use a small number, not `auto`. `auto` counts every core of the node, and the sidecar would compete with the application for them. The CPU time spent per line does not go down, it is only spread over more cores.
+
+> [!WARNING]
+> **Very long lines need more memory.** Ordinary lines add a few MiB (20 MiB with one worker, 26 MiB with four). But the queues hold whole lines, and a line can be up to 10 MiB: with 9 MB lines in a row the peak was 94 MiB with one worker, 300 MiB with two and 446 MiB with four. If your logs may hold such lines, raise the memory limit or leave `PII_WORKERS` unset. The chart's default limit is 30Mi.
+
+`PII_WORKERS` is ignored, with a log line, when `PII_ADAPTIVE_THRESHOLD=true`, because that mode learns from lines in the order they arrive. Do not turn `adaptive_threshold` on later through `PII_CONFIG_FILE` while workers are running: that is not detected.
+
+It is an environment variable only: the Helm charts and `PiiPolicy` have no field for it, so a sidecar injected by the operator always runs with one worker. The Node and Python SDKs and the Go library are not affected.
+
 ## Observability
 
 | Variable | Description | Default |
