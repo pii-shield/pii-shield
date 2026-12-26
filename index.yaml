@@ -4,6 +4,30 @@ entries:
   - annotations:
       artifacthub.io/official: "true"
     apiVersion: v2
+    appVersion: 3.1.0
+    created: "2026-12-26T06:46:55.628535427Z"
+    description: A Helm chart for deploying PII-Shield as a scratch-compatible logging
+      sidecar
+    digest: 73b5b9e698dd0dd13df8e9cabea606d82695111b43487fd93aa154ce32fd3217
+    home: https://github.com/pii-shield/pii-shield
+    keywords:
+    - security
+    - observability
+    - pii
+    - compliance
+    maintainers:
+    - email: ilya.ploskovitov@pii-shield.com
+      name: aragossa
+    name: pii-shield
+    sources:
+    - https://github.com/pii-shield/pii-shield
+    type: application
+    urls:
+    - https://github.com/pii-shield/pii-shield/releases/download/pii-shield-3.1.0/pii-shield-3.1.0.tgz
+    version: 3.1.0
+  - annotations:
+      artifacthub.io/official: "true"
+    apiVersion: v2
     appVersion: 3.0.0
     created: "2026-11-01T09:57:30.034749074Z"
     description: A Helm chart for deploying PII-Shield as a scratch-compatible logging
@@ -613,6 +637,31 @@ entries:
         - name: GitHub
           url: https://github.com/pii-shield/pii-shield
     apiVersion: v2
+    appVersion: 3.1.0
+    created: "2026-12-26T06:46:55.814929354Z"
+    description: A Kubernetes Operator for automatic PII (Personally Identifiable
+      Information) masking in application logs using native distroless sidecars.
+    digest: ede58eb709c8dec20711a1ea8f16d61579317e308cfd03bb5fdff688bf7b481a
+    home: https://github.com/pii-shield/pii-shield
+    maintainers:
+    - email: ilya.ploskovitov@pii-shield.com
+      name: aragossa
+    name: pii-shield-operator
+    sources:
+    - https://github.com/pii-shield/pii-shield
+    type: application
+    urls:
+    - https://github.com/pii-shield/pii-shield/releases/download/pii-shield-operator-3.1.0/pii-shield-operator-3.1.0.tgz
+    version: 3.1.0
+  - annotations:
+      artifacthub.io/category: security
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/pii-shield/pii-shield/tree/main/operator
+        - name: GitHub
+          url: https://github.com/pii-shield/pii-shield
+    apiVersion: v2
     appVersion: 3.0.0
     created: "2026-11-01T09:57:30.321743705Z"
     description: A Kubernetes Operator for automatic PII (Personally Identifiable
@@ -1080,4 +1129,4 @@ entries:
     urls:
     - https://github.com/pii-shield/pii-shield/releases/download/pii-shield-operator-2.0.0/pii-shield-operator-2.0.0.tgz
     version: 2.0.0
-generated: "2026-11-01T09:57:30.322143582Z"
+generated: "2026-12-26T06:46:55.81508771Z"
