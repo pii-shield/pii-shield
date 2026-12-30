@@ -142,7 +142,8 @@ func (st *configState) keyedReference(segment string, start, i int, state *segme
 
 // endsValue reports whether rest, the text after a reference, starts something
 // new, so that the reference is the whole value: the end of the line, a
-// delimiter, a comment, an option of a command or the next name=value pair.
+// delimiter, a comment, an option of a command, the operator "or" or the next
+// name=value pair.
 // Any other word can be more of the value (password: ${PREFIX} hunter2).
 func endsValue(rest string) bool {
 	if rest == "" || strings.IndexByte("\r\n,;\"')]}&", rest[0]) >= 0 {
@@ -156,5 +157,5 @@ func endsValue(rest string) bool {
 		return true
 	}
 	word, _, _ := strings.Cut(next, " ")
-	return strings.IndexByte(word, '=') > 0
+	return word == "or" || strings.IndexByte(word, '=') > 0
 }

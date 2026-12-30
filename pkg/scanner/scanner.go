@@ -1758,6 +1758,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 	n := len(segment)
 	start := 0
 	seenInvalid := false // Track invalid UTF-8 sequence
+	state.segment = segment
 
 	// Manual Byte Loop for precise control and skipping
 	i := 0
@@ -1844,6 +1845,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 					if seenInvalid {
 						token = strings.ToValidUTF8(token, "\uFFFD")
 					}
+					state.at = start
 					st.processAndAppend(token, sb, &state, depth)
 				}
 				sb.WriteString(segment[i : i+end+1])
@@ -1873,6 +1875,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 					if seenInvalid {
 						token = strings.ToValidUTF8(token, "\uFFFD")
 					}
+					state.at = start
 					st.processAndAppend(token, sb, &state, depth)
 				}
 				sb.WriteString(segment[from:to])
@@ -1896,6 +1899,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 				if seenInvalid {
 					token = strings.ToValidUTF8(token, "\uFFFD")
 				}
+				state.at = start
 				st.processAndAppend(token, sb, &state, depth)
 			}
 			sb.WriteString(`\r\n`)
@@ -1921,6 +1925,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 					if seenInvalid {
 						token = strings.ToValidUTF8(token, "\uFFFD")
 					}
+					state.at = start
 					st.processAndAppend(token, sb, &state, depth)
 				}
 				sb.WriteString(segment[i : i+w])
@@ -1945,6 +1950,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 				if seenInvalid {
 					token = strings.ToValidUTF8(token, "\uFFFD")
 				}
+				state.at = start
 				st.processAndAppend(token, sb, &state, depth)
 			}
 			sb.WriteRune(r)
@@ -1962,6 +1968,7 @@ func (st *configState) scanSegmentFrom(segment string, sb *strings.Builder, dept
 		if seenInvalid {
 			token = strings.ToValidUTF8(token, "\uFFFD")
 		}
+		state.at = start
 		st.processAndAppend(token, sb, &state, depth)
 	}
 	return inQuote, quoteChar
@@ -4926,10 +4933,10 @@ type segmentState struct {
 	// True if the previous token was a strong secret word (password, token).
 	prevStrongSecretWord bool
 
-	// The key of the last assignment, and whether it was made with '=' or to a
-	// quoted key (see noteAssignment).
-	assignedKey     string
-	assignedByEqual bool
+	// The segment being scanned and where the current token starts in it (see
+	// isFallbackValue).
+	segment string
+	at      int
 
 	// True right after an existing [HIDDEN…] marker (see scanSegment).
 	afterMarker bool
@@ -5317,11 +5324,9 @@ func (st *configState) processAndAppend(token string, sb *strings.Builder, state
 			forced = true
 		}
 	}
-	if class.has(hasQuote) && st.isFallbackValue(state, prevClean, trimmed) {
+	// The operators in isFallbackValue have two characters at most.
+	if n := len(prevClean); n > 0 && n <= 2 && st.isFallbackValue(state, prevClean, token) {
 		forced, schemeCredential = true, true
-	}
-	if class.has(hasEqual | hasColon) {
-		state.noteAssignment(trimmed, prevClean)
 	}
 	// A lone "=" or ":" after any sensitive key carries the force the same
 	// way: "api_key = <value>", "client_secret = <value>" and "key =

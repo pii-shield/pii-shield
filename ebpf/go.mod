@@ -2,7 +2,7 @@ module github.com/pii-shield/pii-shield/ebpf
 
 go 1.26.9
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/cilium/ebpf v0.22.0
